@@ -69,7 +69,7 @@ class ContainerImageMixin:
         if registry not in allowed:
             self.add_error(
                 "image",
-                f"Images from '{registry}' are not allowed. " f"Allowed registries: {', '.join(allowed)}",
+                f"Images from '{registry}' are not allowed. Allowed registries: {', '.join(allowed)}",
             )
             return False
         return True
@@ -98,6 +98,16 @@ class ContainerImageMixin:
         if not image:
             if not getattr(self, "_is_draft_access", False):
                 self.add_error("image", "Container image field cannot be empty.")
+            return image
+
+        # When app info updated without changing image.
+        image_unchanged = (
+            self.instance
+            and self.instance.pk
+            and self.instance.image
+            and image == self._normalize_image_registry(self.instance.image)
+        )
+        if image_unchanged:
             return image
 
         image = self._normalize_image_registry(image)
