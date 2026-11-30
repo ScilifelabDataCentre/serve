@@ -170,6 +170,7 @@ class PublicAppsAPI(viewsets.ReadOnlyModelViewSet):
                     "latest_user_action",
                     "k8s_user_app_status",
                     "k8s_user_app_status__status",
+                    "app_doi",
                 )
             )
 
