@@ -30,7 +30,10 @@ with open(settings.STATICFILES_DIRS[0] + "/common/departments.json") as f:
     DEPARTMENTS = json.load(f).get("departments", [])
 
 with open(settings.STATICFILES_DIRS[0] + "/common/universities.json") as f:
-    UNIVERSITIES = list(json.load(f).get("universities", {}).items())
+    universities = json.load(f).get("universities", {})
+    if not universities:
+        logger.warning("No universities configured in universities.json; email auto-approval is disabled")
+    UNIVERSITIES = list(universities.items())
 
 
 def approved_email_domains(organizations):
