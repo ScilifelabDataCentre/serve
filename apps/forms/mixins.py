@@ -100,16 +100,6 @@ class ContainerImageMixin:
                 self.add_error("image", "Container image field cannot be empty.")
             return image
 
-        # When app info updated without changing image.
-        image_unchanged = (
-            self.instance
-            and self.instance.pk
-            and self.instance.image
-            and image == self._normalize_image_registry(self.instance.image)
-        )
-        if image_unchanged:
-            return image
-
         image = self._normalize_image_registry(image)
 
         # Re-check max_length: prepending "docker.io/" can push past the limit.
@@ -125,8 +115,16 @@ class ContainerImageMixin:
         if getattr(self, "_is_draft_access", False):
             return image
 
-        # Validate the registry of image
-        if not self._validate_registry_allowed(image):
+        # Skip the registry check only for an unchanged image on a non-draft app.
+        instance = getattr(self, "instance", None)
+        image_unchanged = bool(
+            instance
+            and instance.pk
+            and instance.image
+            and instance.latest_user_action != "Draft"
+            and image == self._normalize_image_registry(instance.image)
+        )
+        if not image_unchanged and not self._validate_registry_allowed(image):
             return image
 
         registry = self._get_registry(image)
