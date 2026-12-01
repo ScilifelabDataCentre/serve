@@ -103,11 +103,10 @@ class AppStatusSerializer(ModelSerializer):
 
 class AppInstanceSerializer(ModelSerializer):
     app = AppSerializer()
-    status = AppStatusSerializer(many=True)
 
     class Meta:
         model = BaseAppInstance
-        fields = ("id", "name", "app", "table_field", "state", "status")
+        fields = ("id", "name", "app")
 
 
 class UserSerializer(ModelSerializer):
