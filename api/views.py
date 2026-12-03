@@ -502,7 +502,7 @@ class AppInstanceList(
     filterset_fields = ["id", "name", "app__category"]
 
     def get_queryset(self):
-        return BaseAppInstance.objects.filter(~Q(state="Deleted"), project__pk=self.kwargs["project_pk"])
+        return BaseAppInstance.objects.get_app_instances_not_deleted().filter(project__pk=self.kwargs["project_pk"])
 
     def create(self, request, *args, **kwargs):
         project = Project.objects.get(id=self.kwargs["project_pk"])

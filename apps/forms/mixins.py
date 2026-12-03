@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.utils.safestring import mark_safe
 
 from apps.forms.field.common import SRVCommonDivField
-from apps.helpers import validate_docker_image, validate_ghcr_image
+from apps.helpers import choose_image
 from apps.models import VolumeInstance
 from projects.models import PersistentVolumeMountPath
 
@@ -127,22 +127,10 @@ class ContainerImageMixin:
         if not image_unchanged and not self._validate_registry_allowed(image):
             return image
 
-        registry = self._get_registry(image)
-
-        if registry == "ghcr.io":
-            try:
-                validate_ghcr_image(image)
-            except ValidationError as e:
-                self.add_error("image", f"Error validating GHCR image: {str(e)}")
-                return image
-
-        if registry == "docker.io":
-            try:
-                validate_docker_image(image)
-            except ValidationError as e:
-                self.add_error("image", f"Error validating Docker image: {str(e)}")
-                return image
-
+        try:
+            self.deployment_image = choose_image(image)
+        except ValidationError as e:
+            self.add_error("image", e)
         return image
 
 
