@@ -279,7 +279,7 @@ def add_additional_context_to_public_apps(published_apps):
                 "department_search": department_search,
                 "department_search_extra": department_search_extra,
                 "tag_list": tag_list,
-                "tag_string": ",".join(tag_list),
+                "tag_string": " | ".join(tag_list),
                 "image": k8s_values.get("appconfig", {}).get("image", "Not available"),
                 "port": k8s_values.get("appconfig", {}).get("port", "Not available"),
                 "environment_names": environment_names,
