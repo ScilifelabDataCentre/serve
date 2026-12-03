@@ -3,6 +3,8 @@ window.onload = (event) => {
     const request_account_field = document.getElementById('id_request_account_info');
     const request_account_label = document.querySelector('label[for="id_why_account_needed"]');
 
+    if (!email || !request_account_field) return;
+
     const approvalPattern = JSON.parse(document.getElementById('approved-email-domain-pattern').textContent);
     const domainRegex = new RegExp(approvalPattern, 'i');
 
