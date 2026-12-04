@@ -45,6 +45,18 @@ from .tasks import delete_resource, deploy_resource
 logger = get_logger(__name__)
 
 
+def schedule_redeploy(instance):
+    """Refresh an app instance's k8s values and schedule a forced helm redeploy."""
+    reset_image_resolution(instance)
+    instance.set_k8s_values()
+    instance.url = get_URI(instance)
+    instance.latest_user_action = "Changing"
+    instance.save(update_fields=["k8s_values", "url", "latest_user_action"])
+    reset_k8s_user_app_status_for_deployment(instance)
+
+    deploy_resource.delay(instance.serialize(), force_redeploy=True)
+
+
 @admin.register(AppStatus)
 class AppStatusAdmin(admin.ModelAdmin):
     list_display = (
@@ -191,14 +203,7 @@ class BaseAppAdmin(admin.ModelAdmin):
         scheduled_count = 0
 
         for instance in queryset:
-            reset_image_resolution(instance)
-            instance.set_k8s_values()
-            instance.url = get_URI(instance)
-            instance.latest_user_action = "Changing"
-            instance.save(update_fields=["k8s_values", "url", "latest_user_action"])
-            reset_k8s_user_app_status_for_deployment(instance)
-
-            deploy_resource.delay(instance.serialize(), force_redeploy=True)
+            schedule_redeploy(instance)
             scheduled_count += 1
 
         if scheduled_count:
@@ -443,10 +448,40 @@ class StreamlitInstanceAdmin(BaseAppAdmin):
 class SubdomainAdmin(admin.ModelAdmin):
     list_display = (
         "subdomain",
+        "custom_domain",
         "project__name",
     )
-    search_fields = ("subdomain", "project__name")
+    search_fields = ("subdomain", "custom_domain", "project__name")
     list_filter = ("subdomain", "project")
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "custom_domain" not in form.changed_data:
+            return
+
+        # Deleted apps can still reference their subdomain; never redeploy those.
+        base_instance = (
+            BaseAppInstance.objects.get_app_instances_not_deleted().filter(subdomain=obj).select_related("app").first()
+        )
+        if base_instance is None:
+            self.message_user(
+                request,
+                f"No running app uses subdomain {obj.subdomain}; the custom domain applies on its next deployment.",
+                messages.WARNING,
+            )
+            return
+
+        # Resolve the concrete app type so its own get_k8s_values() is used.
+        from .app_registry import APP_REGISTRY
+
+        model_class = APP_REGISTRY.get_orm_model(base_instance.app.slug)
+        instance = model_class.objects.get(pk=base_instance.pk) if model_class else base_instance
+        schedule_redeploy(instance)
+        self.message_user(
+            request,
+            f"Scheduled redeployment of {obj.subdomain} to apply the custom domain change.",
+            messages.SUCCESS,
+        )
 
 
 @admin.register(DepictioInstance)
