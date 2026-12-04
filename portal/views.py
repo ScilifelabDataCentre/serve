@@ -118,9 +118,14 @@ def __get_content_stats() -> dict[str, int]:
         return cached_stats
 
     apps = BaseAppInstance.objects.get_app_instances_not_deleted().filter(app__category__slug="serve")
+    public_q = Q()
+    for orm in set(APP_REGISTRY.iter_orm_models()):
+        if issubclass(orm, SocialMixin):
+            public_q |= Q(**{f"{orm._meta.model_name}__access": "public"})
+
     stats = {
         "n_apps": apps.count(),
-        "n_apps_public": apps.filter(k8s_values__permission="public").count(),
+        "n_apps_public": apps.filter(public_q).count(),
     }
     cache.set(cache_key, stats, timeout=_get_public_apps_cache_timeout())
     return stats
