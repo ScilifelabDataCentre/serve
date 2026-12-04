@@ -338,6 +338,7 @@ class BaseAppInstance(models.Model):
             studioSectionName=settings.GATEWAY_STUDIO_SECTION_NAME,
             sectionName=settings.GATEWAY_SECTION_NAME,
             port=settings.GATEWAY_PORT,
+            customDomain=self.subdomain.custom_domain if self.subdomain else None,
         )
 
         if self.app.slug in ENVIRONMENT_APP_SLUGS:
