@@ -4,10 +4,12 @@ import re
 import requests
 from crispy_forms.layout import HTML, Div, Field, MultiField
 from django import forms
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.utils.safestring import mark_safe
 
 from apps.forms.field.common import SRVCommonDivField
+from apps.harbor import is_harbor_image
 from apps.helpers import choose_image
 from apps.models import VolumeInstance
 from projects.models import PersistentVolumeMountPath
@@ -52,6 +54,29 @@ class ContainerImageMixin:
             css_class="mb-3",
         )
 
+    def _can_use_any_registry(self):
+        """Only superuser and staff can use any registry."""
+        request = getattr(self, "request", None)
+        user = getattr(request, "user", None)
+        return bool(user and user.is_authenticated and (user.is_superuser or user.is_staff))
+
+    def _validate_registry_allowed(self, image: str) -> bool:
+        """Verifies image registry. Superuser and staff are allowed to use any registry"""
+        if self._can_use_any_registry():
+            return True
+        if is_harbor_image(image):
+            return True
+        registry = self._get_registry(image)
+        # Allowed registry can be added with env
+        allowed = settings.ALLOWED_IMAGE_REGISTRIES
+        if registry not in allowed:
+            self.add_error(
+                "image",
+                f"Images from '{registry}' are not allowed. Allowed registries: {', '.join(allowed)}",
+            )
+            return False
+        return True
+
     @staticmethod
     def _normalize_image_registry(image: str) -> str:
         """Prepend ``docker.io/`` when the image has no explicit registry."""
@@ -63,6 +88,11 @@ class ContainerImageMixin:
         if has_registry:
             return image
         return f"docker.io/{image}"
+
+    @staticmethod
+    def _get_registry(image: str) -> str:
+        """Extracts registry str from image str"""
+        return image.split("/")[0].lower()
 
     def clean_image(self):
         """Validate the container image input."""
@@ -86,6 +116,18 @@ class ContainerImageMixin:
 
         # Validate draft images when they are published.
         if getattr(self, "_is_draft_access", False):
+            return image
+
+        # Skip the registry check only for an unchanged image on a non-draft app.
+        instance = getattr(self, "instance", None)
+        image_unchanged = bool(
+            instance
+            and instance.pk
+            and instance.image
+            and instance.latest_user_action != "Draft"
+            and image == self._normalize_image_registry(instance.image)
+        )
+        if not image_unchanged and not self._validate_registry_allowed(image):
             return image
 
         try:

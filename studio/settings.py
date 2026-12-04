@@ -745,3 +745,10 @@ ORCID_REDIRECT_URI = os.environ.get("ORCID_REDIRECT_URI", f"https://{DOMAIN}/orc
 # For testing use sandbox:  https://sandbox.orcid.org
 # For production use:       https://orcid.org
 ORCID_BASE_URL = "https://orcid.org"
+
+# Allowed container image registries for non-staff users.
+# Comma-separated. Falls back to the default if empty or only blanks/commas.
+_DEFAULT_ALLOWED_IMAGE_REGISTRIES = ["docker.io", "ghcr.io", "quay.io"]
+ALLOWED_IMAGE_REGISTRIES = [
+    r.strip().lower() for r in os.environ.get("ALLOWED_IMAGE_REGISTRIES", "").split(",") if r.strip()
+] or _DEFAULT_ALLOWED_IMAGE_REGISTRIES
