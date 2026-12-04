@@ -233,13 +233,13 @@ class BaseAppAdmin(admin.ModelAdmin):
         failure_count = 0
 
         for instance in queryset:
+            instance.access = "private"
             instance.set_k8s_values()
             # Set latest_user_action to Deleting
             # This hides the app from the user UI
             instance.latest_user_action = "Deleting"
             instance.deleted_on = timezone.now()
-            instance.access = "private"
-            instance.save(update_fields=["latest_user_action", "deleted_on"])
+            instance.save(update_fields=["latest_user_action", "access", "deleted_on", "k8s_values"])
             delete_resource.delay(instance.serialize(), AppActionOrigin.USER.value)
             info_dict = instance.info
             if info_dict:
