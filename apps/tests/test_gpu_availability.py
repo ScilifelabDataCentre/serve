@@ -126,8 +126,8 @@ class GpuAvailabilityTestCase(TestCase):
 class GpuFlavorFormTestCase(TestCase):
     def setUp(self):
         # Image registry checks hit the network; not what this test verifies.
-        patcher = patch("apps.forms.mixins.validate_docker_image")
-        self.mock_validate_docker_image = patcher.start()
+        patcher = patch("apps.forms.mixins.choose_image", side_effect=lambda image: image)
+        self.mock_choose_image = patcher.start()
         self.addCleanup(patcher.stop)
         self.user = User.objects.create_user("foo1", "foo@test.com", "bar")
         self.project = Project.objects.create_project(name="test-gpu-form", owner=self.user, description="")

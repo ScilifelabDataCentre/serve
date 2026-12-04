@@ -38,10 +38,10 @@ test_user = {"username": "foo1", "email": "foo@test.com", "password": "bar"}
 
 
 @pytest.fixture(autouse=True)
-def mock_image_validation():
+def mock_choose_image():
     """Image registry checks hit the network; they are not what these helper tests verify."""
-    with patch("apps.forms.mixins.validate_docker_image") as mock_validate:
-        yield mock_validate
+    with patch("apps.forms.mixins.choose_image", side_effect=lambda image: image) as mock_choose_image:
+        yield mock_choose_image
 
 
 class BaseAppFormTest(TestCase):

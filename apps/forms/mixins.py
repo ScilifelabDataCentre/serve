@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.utils.safestring import mark_safe
 
 from apps.forms.field.common import SRVCommonDivField
+from apps.harbor import is_harbor_image
 from apps.helpers import choose_image
 from apps.models import VolumeInstance
 from projects.models import PersistentVolumeMountPath
@@ -62,6 +63,8 @@ class ContainerImageMixin:
     def _validate_registry_allowed(self, image: str) -> bool:
         """Verifies image registry. Superuser and staff are allowed to use any registry"""
         if self._can_use_any_registry():
+            return True
+        if is_harbor_image(image):
             return True
         registry = self._get_registry(image)
         # Allowed registry can be added with env
