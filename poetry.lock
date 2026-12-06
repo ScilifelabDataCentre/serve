@@ -2317,14 +2317,14 @@ zookeeper = ["kazoo (>=2.8.0)"]
 
 [[package]]
 name = "kubernetes-validate"
-version = "1.36.0"
+version = "1.37.0"
 description = "validates kubernetes resource definitions against schemas"
 optional = false
 python-versions = ">=3.7"
 groups = ["main"]
 files = [
-    {file = "kubernetes_validate-1.36.0-py3-none-any.whl", hash = "sha256:fcafa2b657949a7cc7232dfb201c4d37e61b15e2f8b4936350b150be01ac5de5"},
-    {file = "kubernetes_validate-1.36.0.tar.gz", hash = "sha256:edbfd2db9e88b571029aa16ab1116c6502ad2b9628b6738dd39d639323f84715"},
+    {file = "kubernetes_validate-1.37.0-py3-none-any.whl", hash = "sha256:85136d018a27b50ec7fc049d902bfa5193f5976807e6c0f408e3ab6fe078cad9"},
+    {file = "kubernetes_validate-1.37.0.tar.gz", hash = "sha256:09a26209d3e32d97ac13e6f81597c09316fe6f7473cdd4bd8db44075930de357"},
 ]
 
 [package.dependencies]
@@ -4783,4 +4783,4 @@ tests = ["hypothesis", "pytest", "pytest-cov", "pytest-django", "pytest-xdist", 
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.14.0"
-content-hash = "ab1afe4d7839e194817fc9e7f6ed4d66ddd9b14d66be013cb2366f722f33621b"
+content-hash = "6cfdd9a60cdfb18f0d3a28944fb89e55f566a0de2fcb3e6207c8626c84c96acc"

@@ -76,7 +76,7 @@ $ DOCKER_BUILDKIT=1 docker build -t studio:develop . --ssh=default
 This assumes you have the correct ssh key in your ssh-agent. If you like to give a specific key replace default with the path to your key.
 
 Helm and kubectl use checksum-verified official binaries. Update their Dockerfile pins, then rebuild and rescan.
-Keep kubectl and E2E MicroK8s on Kubernetes 1.35. `CLUSTER_VERSION=1.35.7` selects validation schemas independently of the validator package version.
+`CLUSTER_VERSION=1.37.1` selects validation schemas; kubectl targets the same version. E2E uses MicroK8s 1.36/stable until its 1.37 channel is available, within the supported one-minor difference.
 
 6. Finally, fire up Serve with compose:
 
@@ -174,6 +174,26 @@ To check, go to  PyCharm | Settings | Languages & Frameworks | Django and check 
 - Manage script should be `manage.py`
 
 Now that you are done, you can run Django server using PyCharm and access the studio at [http://studio.127.0.0.1.nip.io/](http://studio.127.0.0.1.nip.io/)
+
+### Harbor image registry
+
+Harbor is optional and off by default. To use it as a cache for public Docker Hub
+and GHCR images, add these settings to `.env`:
+
+```dotenv
+HARBOR_REGISTRY_HOST=harbor.serve-dev.scilifelab.se
+HARBOR_PROXY_CACHE_ENABLED=true
+HARBOR_DOCKERHUB_PROJECT=docker.io
+HARBOR_GHCR_PROJECT=ghcr.io
+```
+
+Use the hostname without `https://` or a path. The Harbor projects must allow
+anonymous pulls, so no credentials are needed. Recreate the Compose services
+after changing `.env`. For cluster deployments, use `studio.harbor` in the Serve
+Helm chart instead.
+
+Users can keep entering their usual image addresses. Serve tries Harbor first
+and falls back to Docker Hub or GHCR if it cannot use the cache.
 
 ## Testing
 

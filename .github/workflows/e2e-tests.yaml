@@ -73,7 +73,9 @@ jobs:
       - name: A job to install MicroK8s
         uses: balchua/microk8s-actions@v0.4.3
         with:
-          channel: '1.35/stable'
+          # Use the newest available track until MicroK8s publishes 1.37.
+          # kubectl supports a server one minor older.
+          channel: '1.36/stable'
           addons: '["dns", "rbac", "helm"]'
 
       - name: Test and config MicroK8s

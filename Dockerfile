@@ -53,7 +53,7 @@ RUN curl -sSL https://install.python-poetry.org | POETRY_VERSION=2.1.3 python3 -
 FROM --platform=$BUILDPLATFORM alpine:3.23 AS tools
 
 ARG TARGETARCH
-ARG KUBECTL_VERSION=1.35.10
+ARG KUBECTL_VERSION=1.37.1
 ARG HELM_VERSION=3.22.1
 
 RUN apk upgrade --no-cache \
