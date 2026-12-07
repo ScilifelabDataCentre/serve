@@ -28,9 +28,6 @@ def _add_app_type_data(apps: list[dict[str, Any]]) -> list[dict[str, Any]]:
         app_type = app_types.get(app["app_id"])
         app["app_type"] = app_type.name if app_type else ""
 
-        # Add the previous url key located at app.table_field.url to support clients using the previous schema
-        app["table_field"] = {"url": app["url"]}
-
         # Remove misleading app_id from the final output because it only refers to the app type
         del app["app_id"]
 
@@ -58,23 +55,28 @@ def _get_public_apps(limit: int | None) -> list[dict[str, Any]]:
                     "updated_on",
                     "access",
                     "latest_user_action",
-                    "k8s_user_app_status",
                     "k8s_user_app_status__status",
                     "app_doi",
+                    #                    "image",
+                    #                    "port",
+                    #                    "volume"
                 )
             )
 
             # Using a dictionary to avoid duplicates for shiny apps
             for item in queryset:
-                # k8s_user_app_status must be the string text version, not id
-                item["k8s_user_app_status"] = item.get("k8s_user_app_status__status")
-                del item["k8s_user_app_status__status"]
+                # These are only needed to compute app_status; they are not part of the output
+                item.pop("latest_user_action", None)
+                item.pop("k8s_user_app_status__status", None)
 
+                # Expose app_doi as doi in the output
+                item["doi"] = item.pop("app_doi", None)
+
+                # Compute app status
                 app_status = BaseAppInstance.convert_to_app_status(
                     item.get("latest_user_action"),
                     item.get("k8s_user_app_status"),
                 )
-
                 # Do not include deleted apps
                 if app_status != "Deleted":
                     item["app_status"] = app_status
@@ -168,7 +170,6 @@ class PublicAppsAPI(viewsets.ReadOnlyModelViewSet):
                     "updated_on",
                     "access",
                     "latest_user_action",
-                    "k8s_user_app_status",
                     "k8s_user_app_status__status",
                     "app_doi",
                 )
@@ -182,14 +183,14 @@ class PublicAppsAPI(viewsets.ReadOnlyModelViewSet):
         if app_instance is None:
             raise NotFound("A public app with the requested id does not exist.")
 
-        # k8s_user_app_status must be the string text version, not id
-        app_instance["k8s_user_app_status"] = app_instance.get("k8s_user_app_status__status")
-        del app_instance["k8s_user_app_status__status"]
+        # These are only needed to compute app_status; they are not part of the output
+        latest_user_action = app_instance.pop("latest_user_action", None)
+        k8s_status = app_instance.pop("k8s_user_app_status__status", None)
 
-        app_status = BaseAppInstance.convert_to_app_status(
-            app_instance.get("latest_user_action"),
-            app_instance.get("k8s_user_app_status"),
-        )
+        # Expose app_doi as doi in the output
+        app_instance["doi"] = app_instance.pop("app_doi", None)
+
+        app_status = BaseAppInstance.convert_to_app_status(latest_user_action, k8s_status)
 
         if app_status == "Deleted":
             raise NotFound("This app has been deleted")
