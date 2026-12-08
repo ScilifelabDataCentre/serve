@@ -50,7 +50,7 @@ NESTED_FIELDS: dict[str, dict[str, FieldSpec]] = {
         "port": "port",
         # Container user id and volume mount path, from the app-type model
         "user_id": "user_id",
-        "mount_path": "path",
+        "mounted_volume_path": "path",
         # Stored as a number of megabytes; returned with its unit, e.g. "100M"
         "upload_size": ("upload_size", lambda value: f"{value}M" if value is not None else None),
         # True if the app has a Volume attached, False otherwise (including app types without a volume field)
