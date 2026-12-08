@@ -14,9 +14,101 @@ from studio.utils import get_logger
 
 logger = get_logger(__name__)
 
+# Fields queried on every public app model
+BASE_FIELDS = [
+    "id",
+    "name",
+    "app_id",
+    "url",
+    "description",
+    "created_on",
+    "updated_on",
+    "access",
+    "latest_user_action",
+    "k8s_user_app_status__status",
+    "app_doi",
+]
+
+# Nested output objects: object name -> {output key: ORM lookup, or (ORM lookup, transform function)}
+# These fields exist only on some app models (e.g. DashInstance, ShinyInstance), not on BaseAppInstance.
+# Each lookup is queried only if the model has the field its lookup starts from; otherwise its value is None
+# (before any transform is applied).
+FieldSpec = str | tuple[str, Any]
+
+NESTED_FIELDS: dict[str, dict[str, FieldSpec]] = {
+    # How the app is deployed: resource limits, container image and port, upload size and volume
+    "deployment": {
+        # Resource limits taken from the app's Flavor
+        "cpu_lim": "flavor__cpu_lim",
+        "ram_lim": "flavor__mem_lim",
+        "gpu_lim": "flavor__gpu_lim",
+        "ephmem_lim": "flavor__ephmem_lim",
+        # Helm chart used to deploy the app, from BaseAppInstance
+        "chart": "chart",
+        # Container image and port, from the app-type model
+        "image": "image",
+        "port": "port",
+        # Container user id and volume mount path, from the app-type model
+        "user_id": "user_id",
+        "mount_path": "path",
+        # Stored as a number of megabytes; returned with its unit, e.g. "100M"
+        "upload_size": ("upload_size", lambda value: f"{value}M" if value is not None else None),
+        # True if the app has a Volume attached, False otherwise (including app types without a volume field)
+        "mounted_volume": ("volume", lambda value: value is not None),
+    },
+}
+
+
+def _lookup_and_transform(spec: FieldSpec) -> tuple[str, Any]:
+    """Split a NESTED_FIELDS entry into its ORM lookup and its transform function (None if there is none)."""
+    if isinstance(spec, tuple):
+        return spec
+    return spec, None
+
 
 def _public_apps_cache_timeout() -> int:
     return getattr(settings, "PUBLIC_APPS_CACHE_TIMEOUT", 30)
+
+
+def _has_field(model_class, field_name: str) -> bool:
+    return any(f.name == field_name for f in model_class._meta.get_fields())
+
+
+def _values_fields(model_class) -> list[str]:
+    """The fields to query for this app model: the base fields plus the nested-object fields the model has."""
+    fields = list(BASE_FIELDS)
+    for group in NESTED_FIELDS.values():
+        for spec in group.values():
+            lookup, _ = _lookup_and_transform(spec)
+            if _has_field(model_class, lookup.split("__")[0]):
+                fields.append(lookup)
+    return fields
+
+
+def _format_app(item: dict[str, Any]) -> str:
+    """
+    Turn a queried row into the output shape, in place. Returns the computed app status.
+    """
+    # These are only needed to compute app_status; they are not part of the output
+    latest_user_action = item.pop("latest_user_action", None)
+    k8s_status = item.pop("k8s_user_app_status__status", None)
+
+    # Expose app_doi as doi in the output
+    item["doi"] = item.pop("app_doi", None)
+
+    # Group fields into nested objects (e.g. "deployment"). A value is None if the app's
+    # model doesn't have that field, or the field is empty (e.g. the app has no flavor).
+    for group_name, group in NESTED_FIELDS.items():
+        nested = {}
+        for output_key, spec in group.items():
+            lookup, transform = _lookup_and_transform(spec)
+            value = item.pop(lookup, None)
+            nested[output_key] = transform(value) if transform else value
+        item[group_name] = nested
+
+    app_status = BaseAppInstance.convert_to_app_status(latest_user_action, k8s_status)
+    item["app_status"] = app_status
+    return app_status
 
 
 def _add_app_type_data(apps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -42,44 +134,14 @@ def _get_public_apps(limit: int | None) -> list[dict[str, Any]]:
         # Note: It is not possible to use BaseAppInstance.objects.get_app_instances_not_deleted here
         # This is the reason for looping over model_class instead
         if hasattr(model_class, "description") and hasattr(model_class, "access"):
-            queryset = (
-                model_class.objects.filter(access="public")
-                .select_related("k8s_user_app_status")
-                .values(
-                    "id",
-                    "name",
-                    "app_id",
-                    "url",
-                    "description",
-                    "created_on",
-                    "updated_on",
-                    "access",
-                    "latest_user_action",
-                    "k8s_user_app_status__status",
-                    "app_doi",
-                    #                    "image",
-                    #                    "port",
-                    #                    "volume"
-                )
-            )
+            queryset = model_class.objects.filter(access="public").values(*_values_fields(model_class))
 
             # Using a dictionary to avoid duplicates for shiny apps
             for item in queryset:
-                # These are only needed to compute app_status; they are not part of the output
-                item.pop("latest_user_action", None)
-                item.pop("k8s_user_app_status__status", None)
+                app_status = _format_app(item)
 
-                # Expose app_doi as doi in the output
-                item["doi"] = item.pop("app_doi", None)
-
-                # Compute app status
-                app_status = BaseAppInstance.convert_to_app_status(
-                    item.get("latest_user_action"),
-                    item.get("k8s_user_app_status"),
-                )
                 # Do not include deleted apps
                 if app_status != "Deleted":
-                    item["app_status"] = app_status
                     list_apps_dict[item["id"]] = item
 
     list_apps = sorted(list_apps_dict.values(), key=lambda x: x["created_on"], reverse=True)
@@ -156,24 +218,7 @@ class PublicAppsAPI(viewsets.ReadOnlyModelViewSet):
             raise NotFound("An app with this id does not exist (incorrect type).")
 
         try:
-            queryset = (
-                model_class.objects.filter(pk=pk_in)
-                .filter(access="public")
-                .select_related("k8s_user_app_status")
-                .values(
-                    "id",
-                    "name",
-                    "app_id",
-                    "url",
-                    "description",
-                    "created_on",
-                    "updated_on",
-                    "access",
-                    "latest_user_action",
-                    "k8s_user_app_status__status",
-                    "app_doi",
-                )
-            )
+            queryset = model_class.objects.filter(pk=pk_in).filter(access="public").values(*_values_fields(model_class))
 
         except Exception as e:
             logger.error("Unable to get public app. %s", e)
@@ -183,19 +228,10 @@ class PublicAppsAPI(viewsets.ReadOnlyModelViewSet):
         if app_instance is None:
             raise NotFound("A public app with the requested id does not exist.")
 
-        # These are only needed to compute app_status; they are not part of the output
-        latest_user_action = app_instance.pop("latest_user_action", None)
-        k8s_status = app_instance.pop("k8s_user_app_status__status", None)
-
-        # Expose app_doi as doi in the output
-        app_instance["doi"] = app_instance.pop("app_doi", None)
-
-        app_status = BaseAppInstance.convert_to_app_status(latest_user_action, k8s_status)
+        app_status = _format_app(app_instance)
 
         if app_status == "Deleted":
             raise NotFound("This app has been deleted")
-
-        app_instance["app_status"] = app_status
 
         if app_instance.get("access", False) != "public":
             raise NotFound("This app is non-existent or not public")
