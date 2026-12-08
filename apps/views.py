@@ -953,7 +953,7 @@ def app_details(request, invenio_record_id):
     return render(request, "common/app_details.html", context)
 
 
-# TO-DO: Below view is a temporary solution for apps that do not have a DOI issued. 
+# TO-DO: Below view is a temporary solution for apps that do not have a DOI issued.
 # These are: TissUUmaps and Depictio. We need to make them look as similar to the
 # app details pages of apps with DOIs as possible.
 def app_metadata(request, app_id):
