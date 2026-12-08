@@ -953,8 +953,9 @@ def app_details(request, invenio_record_id):
     return render(request, "common/app_details.html", context)
 
 
-# TO-DO: Below view is a temporary solution for while we still have items that do not have a corresponding
-# invenio record. After we have invenio_record_id for all public apps we will remove this view.
+# TO-DO: Below view is a temporary solution for apps that do not have a DOI issued. 
+# These are: TissUUmaps and Depictio. We need to make them look as similar to the
+# app details pages of apps with DOIs as possible.
 def app_metadata(request, app_id):
     # First retrieve the app slug by id
     app = BaseAppInstance.objects.filter(pk=app_id).first()
