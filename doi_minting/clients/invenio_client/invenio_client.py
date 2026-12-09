@@ -63,7 +63,7 @@ class InvenioClient:
             raise InvenioClientError("Invenio client misconfigured: 'token' is missing.")
 
         self.base_url = base_url.rstrip("/")
-        self.token = "token"
+        self.token = token
         self.auth_scheme = auth_scheme
         self.timeout = timeout
 
