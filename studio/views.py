@@ -21,6 +21,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.app_registry import APP_REGISTRY
+from apps.harbor import get_harbor_registry_host
 from apps.models import BaseAppInstance, Subdomain
 from common.models import UserProfile
 from common.tasks import send_email_task
@@ -325,7 +326,17 @@ def status_invenio_view(request: HttpRequest) -> HttpResponse:
 
 def status_harbor_view(request: HttpRequest) -> HttpResponse:
     """Health check endpoint for the Harbor service returning JSON status."""
-    return JsonResponse({"status": "ok"})
+    host = get_harbor_registry_host()
+    if not host:
+        return JsonResponse({"status": "disabled"})
+    try:
+        response = requests.get(f"https://{host}/api/v2.0/ping", timeout=5, allow_redirects=False)
+    except requests.RequestException as exc:
+        return JsonResponse({"status": "error", "detail": str(exc)}, status=503)
+
+    if response.status_code == 200:
+        return JsonResponse({"status": "ok"})
+    return JsonResponse({"status": "unavailable"}, status=503)
 
 
 def liveness_view(request: HttpRequest) -> HttpResponse:
