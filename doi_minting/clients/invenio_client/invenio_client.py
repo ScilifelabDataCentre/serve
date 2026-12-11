@@ -36,6 +36,7 @@ class InvenioClient:
     7. Editing published records (creating draft from published)
     8. Deleting/discarding draft records
     9. Versioning records
+    10. Invenio health status ping
     """
 
     def __init__(
@@ -511,3 +512,16 @@ class InvenioClient:
                 return results
 
         return []
+
+    # ==================== HEALTH ====================
+
+    def ping(self, timeout: tuple[float, float] = (2.0, 3.0)) -> bool:
+        """
+        Check that the InvenioRDM API is reachable.
+        """
+        try:
+            response = self.session.get(self._build_url("/api/ping"), timeout=timeout)
+        except requests.RequestException as exc:
+            logger.warning("Invenio ping failed: %s", exc)
+            return False
+        return response.status_code == 200
