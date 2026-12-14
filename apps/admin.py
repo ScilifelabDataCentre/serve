@@ -7,6 +7,7 @@ from django.http import HttpResponse
 from django.http.request import HttpRequest
 from django.utils import timezone
 
+from apps.app_registry import APP_REGISTRY
 from apps.constants import AppActionOrigin
 from apps.harbor import reset_image_resolution
 from projects.models import PersistentVolumeMountPath
@@ -233,13 +234,21 @@ class BaseAppAdmin(admin.ModelAdmin):
         failure_count = 0
 
         for instance in queryset:
-            instance.access = "private"
+            model_class = APP_REGISTRY.get_orm_model(instance.app.slug)
+            if model_class is not None and not isinstance(instance, model_class):
+                instance = model_class.objects.get(pk=instance.pk)
+
+            update_fields = ["latest_user_action", "deleted_on", "k8s_values"]
+            if hasattr(instance, "access"):
+                instance.access = "private"
+                update_fields.append("access")
+
             instance.set_k8s_values()
             # Set latest_user_action to Deleting
             # This hides the app from the user UI
             instance.latest_user_action = "Deleting"
             instance.deleted_on = timezone.now()
-            instance.save(update_fields=["latest_user_action", "access", "deleted_on", "k8s_values"])
+            instance.save(update_fields=update_fields)
             delete_resource.delay(instance.serialize(), AppActionOrigin.USER.value)
             info_dict = instance.info
             if info_dict:
