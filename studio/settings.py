@@ -707,7 +707,11 @@ if not DEBUG:
 
 LOKI_SVC = None
 
-LOKI_READER_ENDPOINT = "http://loki-read-headless.loki-stack.svc.cluster.local:3100"
+# Matomo reporting API
+MATOMO_URL = os.getenv("MATOMO_URL", "")
+MATOMO_SITE_ID = os.getenv("MATOMO_SITE_ID", "")
+MATOMO_TOKEN = os.getenv("MATOMO_TOKEN", "")
+MATOMO_APP_DOMAIN = os.getenv("MATOMO_APP_DOMAIN", "")
 
 CACHES = {
     "default": {

@@ -1,13 +1,13 @@
 import json
 import re
 import subprocess
+from datetime import date, timedelta
 from typing import Any
 
 import yaml
 from celery import shared_task
 from django.apps import apps
 from django.conf import settings
-from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection, transaction
 from django.db.models import Q
@@ -15,7 +15,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from api.services.loki import query_unique_ip_count
+from api.services.matomo import fetch_daily_app_stats
 from apps.app_registry import APP_REGISTRY
 from apps.background_tasks.utils import select_latest_task_records
 from apps.constants import AppActionOrigin
@@ -33,7 +33,12 @@ from common.tasks import send_email_task
 from studio.celery import app
 from studio.utils import get_logger
 
-from .models import BaseAppInstance, FilemanagerInstance, K8sUserAppStatus
+from .models import (
+    AppDailyStats,
+    BaseAppInstance,
+    FilemanagerInstance,
+    K8sUserAppStatus,
+)
 
 logger = get_logger(__name__)
 
@@ -969,52 +974,57 @@ def reconcile_app_statuses():
         _mark_running_if_ready(instance, source="reconcile_app_statuses")
 
 
-@app.task
-def update_cached_app_ip_counts():
-    """Update cached IP counts of every app subdomain."""
+def get_public_app_subdomains() -> list[str]:
+    """Subdomains of the apps that are public and not being deleted, the same apps as on the public apps page."""
+    subdomains = set()
+    # The access field is defined on each app type, not on BaseAppInstance
+    for model in APP_REGISTRY.iter_orm_models():
+        if hasattr(model, "access"):
+            subdomains.update(
+                model.objects.filter(access="public", subdomain__isnull=False)
+                .exclude(latest_user_action__in=["Deleting", "SystemDeleting"])
+                .values_list("subdomain__subdomain", flat=True)
+            )
+    return sorted(subdomains)
 
-    logger.info("Starting IP count update task")
 
-    apps = BaseAppInstance.objects.filter(subdomain__isnull=False).select_related("subdomain")
+def store_app_daily_stats(day: date, subdomains: list[str] | None = None) -> None:
+    """
+    Fetch the Matomo stats of each app subdomain for one day and store them.
 
-    for serve_app in apps:
+    Storing a day again replaces its row, so this can be rerun for a past day to fill or correct it.
+    An app whose stats cannot be fetched or stored is skipped and keeps the row it had.
+
+    Args:
+        day: The day.
+        subdomains: The app subdomains. Default: the subdomains of the public apps.
+    """
+    if not (settings.MATOMO_URL and settings.MATOMO_SITE_ID and settings.MATOMO_TOKEN and settings.MATOMO_APP_DOMAIN):
+        logger.warning("Matomo is not configured, so app stats are not fetched.")
+        return
+
+    if subdomains is None:
+        subdomains = get_public_app_subdomains()
+
+    for subdomain in subdomains:
         try:
-            subdomain = serve_app.subdomain.subdomain
-            count = query_unique_ip_count(app_subdomain=subdomain)
-            cache.set(f"ip_{subdomain}", count, None)  # Cache indefinitely
+            stats = fetch_daily_app_stats(subdomain, day)
+            if stats:
+                # Invalid data, such as negative numbers, is refused by the database, so nothing is written
+                AppDailyStats.objects.update_or_create(subdomain=subdomain, date=day, defaults=stats)
+            else:
+                # A day without visits has no row
+                AppDailyStats.objects.filter(subdomain=subdomain, date=day).delete()
         except Exception as e:
-            logger.warning(f"Failed to update {subdomain}: {e}")
+            logger.warning(f"Failed to store Matomo stats of {subdomain} on {day}: {e}")
 
-    logger.info(f"Updated cached IP counts for {apps.count()} apps.")
+    logger.info(f"Finished storing Matomo stats on {day} for {len(subdomains)} app subdomains.")
 
 
 @app.task
-def update_monthly_app_ip_counts():
-    """Update monthly cached IP counts of every app subdomain."""
-
-    logger.info("Starting monthly IP count update task")
-
-    apps = BaseAppInstance.objects.filter(subdomain__isnull=False).select_related("subdomain")
-
-    # Get current year and month for the cache key
-    current_date = timezone.now()
-    year_month = current_date.strftime("%Y%m")
-
-    for serve_app in apps:
-        try:
-            subdomain = serve_app.subdomain.subdomain
-            # Query IP count for the current month
-            count = query_unique_ip_count(app_subdomain=subdomain)
-
-            # Store monthly count with year-month in the key
-            cache_key = f"monthly_ip_{subdomain}_{year_month}"
-            cache.set(cache_key, count, None)  # Cache indefinitely
-
-            logger.debug(f"Updated monthly IP count for {subdomain}: {count}")
-        except Exception as e:
-            logger.warning(f"Failed to update monthly count for {subdomain}: {e}")
-
-    logger.info(f"Updated monthly cached IP counts for {apps.count()} apps for {year_month}.")
+def update_app_daily_stats():
+    """Store yesterday's Matomo stats of every public app that had visits."""
+    store_app_daily_stats(timezone.localdate() - timedelta(days=1))
 
 
 @app.task

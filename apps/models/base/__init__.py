@@ -1,4 +1,5 @@
 from .app_categories import AppCategories
+from .app_daily_stats import AppDailyStats
 from .app_status import AppStatus
 from .app_template import Apps
 from .background_task import BackgroundTask
