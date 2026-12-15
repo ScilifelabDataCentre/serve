@@ -3,6 +3,7 @@ Fetch per-app visit statistics from the Matomo reporting API.
 """
 
 from datetime import date
+from typing import Any
 
 import requests
 from django.conf import settings
@@ -34,7 +35,7 @@ def _to_int(value) -> int | None:
     return None if value in (None, "") else int(str(value).rstrip("%"))
 
 
-def fetch_daily_app_stats(subdomain: str, day: date) -> dict | None:
+def fetch_daily_app_stats(subdomain: str, day: date) -> dict[str, Any] | None:
     """
     Fetch the visit stats of one app subdomain for one day.
 
