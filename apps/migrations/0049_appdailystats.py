@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("apps", "0047_app_environment_variables"),
+        ("apps", "0048_subdomain_custom_domain"),
         ("django_celery_beat", "__first__"),
     ]
 
