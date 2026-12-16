@@ -711,7 +711,6 @@ LOKI_SVC = None
 MATOMO_URL = os.getenv("MATOMO_URL", "")
 MATOMO_SITE_ID = os.getenv("MATOMO_SITE_ID", "")
 MATOMO_TOKEN = os.getenv("MATOMO_TOKEN", "")
-MATOMO_APP_DOMAIN = os.getenv("MATOMO_APP_DOMAIN", "")
 
 CACHES = {
     "default": {

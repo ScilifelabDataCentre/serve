@@ -49,7 +49,7 @@ def fetch_daily_app_stats(subdomain: str, day: date) -> dict[str, Any] | None:
         where bounce_rate is a percentage, countries maps every country to its visits
         and paths maps every page path of the app to its page views.
     """
-    host = f"{subdomain}.{settings.MATOMO_APP_DOMAIN}"
+    host = f"{subdomain}.{settings.DOMAIN}"
     segment = f"pageUrl=^https://{host}"
     summary = _call_api("VisitsSummary.get", segment, day)
     # Matomo returns an empty list for a day without visits

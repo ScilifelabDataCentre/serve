@@ -999,7 +999,7 @@ def store_app_daily_stats(day: date, subdomains: list[str] | None = None) -> Non
         day: The day.
         subdomains: The app subdomains. Default: the subdomains of the public apps.
     """
-    if not (settings.MATOMO_URL and settings.MATOMO_SITE_ID and settings.MATOMO_TOKEN and settings.MATOMO_APP_DOMAIN):
+    if not (settings.MATOMO_URL and settings.MATOMO_SITE_ID and settings.MATOMO_TOKEN):
         logger.warning("Matomo is not configured, so app stats are not fetched.")
         return
 
