@@ -8,9 +8,9 @@ class AppDailyStats(models.Model):
     date = models.DateField()
     visits = models.PositiveIntegerField()
     unique_visitors = models.PositiveIntegerField(null=True, blank=True)
-    avg_visit_seconds = models.PositiveIntegerField(null=True, blank=True)
     bounce_rate = models.PositiveSmallIntegerField(null=True, blank=True, help_text="Percentage of one-page visits")
-    countries = models.JSONField(default=dict, blank=True, help_text="Visits per country, top 10")
+    countries = models.JSONField(default=dict, blank=True, help_text="Visits per country")
+    paths = models.JSONField(default=dict, blank=True, help_text="Page views per page path of the app")
 
     def __str__(self):
         return f"{self.subdomain} {self.date}: {self.visits} visits"

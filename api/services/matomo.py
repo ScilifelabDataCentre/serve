@@ -2,8 +2,10 @@
 Fetch per-app visit statistics from the Matomo reporting API.
 """
 
+from collections import Counter
 from datetime import date
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 from django.conf import settings
@@ -43,20 +45,31 @@ def fetch_daily_app_stats(subdomain: str, day: date) -> dict[str, Any] | None:
     valid.
 
     Returns:
-        {"visits", "unique_visitors", "avg_visit_seconds", "bounce_rate", "countries"}
-        where bounce_rate is a percentage and countries maps country name to visits (top 10).
+        {"visits", "unique_visitors", "bounce_rate", "countries", "paths"}
+        where bounce_rate is a percentage, countries maps every country to its visits
+        and paths maps every page path of the app to its page views.
     """
-    segment = f"pageUrl=^https://{subdomain}.{settings.MATOMO_APP_DOMAIN}"
+    host = f"{subdomain}.{settings.MATOMO_APP_DOMAIN}"
+    segment = f"pageUrl=^https://{host}"
     summary = _call_api("VisitsSummary.get", segment, day)
     # Matomo returns an empty list for a day without visits
     if not summary or not _to_int(summary["nb_visits"]):
         return None
 
-    countries = _call_api("UserCountry.getCountry", segment, day, filter_limit=10)
+    countries = _call_api("UserCountry.getCountry", segment, day, filter_limit=-1)
+    # Matomo's page report groups paths of all apps together, as they share one site, so count them from the visits
+    # log, which has full URLs. Query strings are left out, as they can contain tokens or personal data.
+    visits_log = _call_api("Live.getLastVisitsDetails", segment, day, filter_limit=-1)
+    paths = Counter(
+        urlsplit(action["url"]).path or "/"
+        for visit in visits_log
+        for action in visit["actionDetails"]
+        if action.get("type") == "action" and urlsplit(action.get("url") or "").netloc == host
+    )
     return {
         "visits": _to_int(summary["nb_visits"]),
         "unique_visitors": _to_int(summary.get("nb_uniq_visitors")),
-        "avg_visit_seconds": _to_int(summary.get("avg_time_on_site")),
         "bounce_rate": _to_int(summary.get("bounce_rate")),
         "countries": {row["label"]: int(row["nb_visits"]) for row in countries},
+        "paths": dict(paths.most_common()),
     }

@@ -16,12 +16,15 @@ class Migration(migrations.Migration):
                 ("date", models.DateField()),
                 ("visits", models.PositiveIntegerField()),
                 ("unique_visitors", models.PositiveIntegerField(blank=True, null=True)),
-                ("avg_visit_seconds", models.PositiveIntegerField(blank=True, null=True)),
                 (
                     "bounce_rate",
                     models.PositiveSmallIntegerField(blank=True, help_text="Percentage of one-page visits", null=True),
                 ),
-                ("countries", models.JSONField(blank=True, default=dict, help_text="Visits per country, top 10")),
+                ("countries", models.JSONField(blank=True, default=dict, help_text="Visits per country")),
+                (
+                    "paths",
+                    models.JSONField(blank=True, default=dict, help_text="Page views per page path of the app"),
+                ),
             ],
             options={
                 "verbose_name": "App daily stats",
