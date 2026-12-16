@@ -19,7 +19,6 @@ from .helpers import (
 )
 from .models import (
     AppCategories,
-    AppDailyStats,
     Apps,
     AppStatus,
     BackgroundTask,
@@ -65,14 +64,6 @@ class AppStatusAdmin(admin.ModelAdmin):
         "time",
     )
     list_filter = ["status", "time"]
-
-
-@admin.register(AppDailyStats)
-class AppDailyStatsAdmin(admin.ModelAdmin):
-    list_display = ("subdomain", "date", "visits", "unique_visitors", "avg_visit_seconds", "bounce_rate")
-    list_filter = ("date",)
-    search_fields = ("subdomain",)
-    date_hierarchy = "date"
 
 
 @admin.register(Apps)
