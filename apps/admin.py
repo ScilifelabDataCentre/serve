@@ -4,8 +4,10 @@ from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.db.models.query import QuerySet
 from django.http import HttpResponse
+from django.http.request import HttpRequest
 from django.utils import timezone
 
+from apps.app_registry import APP_REGISTRY
 from apps.constants import AppActionOrigin
 from apps.harbor import reset_image_resolution
 from projects.models import PersistentVolumeMountPath
@@ -165,6 +167,24 @@ class BaseAppAdmin(admin.ModelAdmin):
 
         return form
 
+    def save_related(self, request: HttpRequest, form, formsets, change):
+        """
+        Change 'k8s_values' when 'access' is changed and display a message prompting the admin user
+        to redeploy.
+        """
+        super().save_related(request, form, formsets, change)
+        obj = form.instance
+        if change and hasattr(obj, "access") and "access" in form.changed_data:
+            obj.set_k8s_values()
+            obj.save(update_fields=["k8s_values"])
+            self.message_user(
+                request,
+                f"Access changed to '{obj.access}'. 'k8s_values' were updated, "
+                "but the change is NOT applied on the cluster until you run "
+                "'(Re)deploy resources'.",
+                messages.WARNING,
+            )
+
     @admin.display(description="Status")
     def display_status(self, obj):
         try:
@@ -219,12 +239,21 @@ class BaseAppAdmin(admin.ModelAdmin):
         failure_count = 0
 
         for instance in queryset:
+            model_class = APP_REGISTRY.get_orm_model(instance.app.slug)
+            if model_class is not None and not isinstance(instance, model_class):
+                instance = model_class.objects.get(pk=instance.pk)
+
+            update_fields = ["latest_user_action", "deleted_on", "k8s_values"]
+            if hasattr(instance, "access"):
+                instance.access = "private"
+                update_fields.append("access")
+
             instance.set_k8s_values()
             # Set latest_user_action to Deleting
             # This hides the app from the user UI
             instance.latest_user_action = "Deleting"
             instance.deleted_on = timezone.now()
-            instance.save(update_fields=["latest_user_action", "deleted_on"])
+            instance.save(update_fields=update_fields)
             delete_resource.delay(instance.serialize(), AppActionOrigin.USER.value)
             info_dict = instance.info
             if info_dict:
