@@ -144,7 +144,7 @@ class StorageMixin:
 
     def _set_up_mount_path_field(self):
         field = self.fields["mount_path"]
-        # only display the paths in the dropdown because we have a single volume per project at the moment, 
+        # only display the paths in the dropdown because we have a single volume per project at the moment,
         # makes for more readable options
         field.label_from_instance = lambda obj: obj.mount_path
         field.widget.attrs["data-app-dropdown"] = "true"

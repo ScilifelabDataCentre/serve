@@ -30,9 +30,9 @@ class FilemanagerForm(VolumeMixin, AppBaseForm):
                     This service will be active for 24 hours and automatically terminated afterwards.
                     The uploaded files will stay on the volume even after this service has been terminated.</p>
                     <p>Keep in mind that data on project volumes is not backed up, so we cannot restore it from
-                    backups in case the data gets lost or corrupt because of a user action or an issue on our 
+                    backups in case the data gets lost or corrupt because of a user action or an issue on our
                     end, so make sure to have the primary copy of your data elsewhere.</p>
-                    <p>For more information, <a href="https://serve.scilifelab.se/docs/files/">see our documentation 
+                    <p>For more information, <a href="https://serve.scilifelab.se/docs/files/">see our documentation
                     page on file management</a>.</p>
                     """),
                 HTML("<p>Click 'Activate' to activate file manager</p>"),
