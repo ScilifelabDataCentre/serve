@@ -171,37 +171,9 @@
     "fields": {
       "args": "[]",
       "clocked": null,
-      "crontab": null,
-      "date_changed": "2025-01-01T00:00:00.000Z",
-      "description": "Updates unique IP counts for app instances from Loki logs",
-      "enabled": true,
-      "exchange": null,
-      "expire_seconds": null,
-      "expires": null,
-      "headers": "{}",
-      "interval": 7,
-      "kwargs": "{}",
-      "last_run_at": null,
-      "name": "update_cached_app_ip_counts",
-      "one_off": false,
-      "priority": null,
-      "queue": null,
-      "routing_key": null,
-      "solar": null,
-      "start_time": null,
-      "task": "apps.tasks.update_cached_app_ip_counts",
-      "total_run_count": 0
-    },
-    "model": "django_celery_beat.periodictask",
-    "pk": 11
-  },
-  {
-    "fields": {
-      "args": "[]",
-      "clocked": null,
-      "crontab": 8,
-      "date_changed": "2025-01-01T00:00:00.000Z",
-      "description": "Updates monthly unique IP counts for app instances from Loki logs on the last day of each month",
+      "crontab": 3,
+      "date_changed": "2026-12-10T00:00:00.000Z",
+      "description": "Stores yesterday's Matomo visit stats of every public app that had visits",
       "enabled": true,
       "exchange": null,
       "expire_seconds": null,
@@ -210,18 +182,18 @@
       "interval": null,
       "kwargs": "{}",
       "last_run_at": null,
-      "name": "update_monthly_app_ip_counts",
+      "name": "update_app_daily_stats",
       "one_off": false,
       "priority": null,
       "queue": null,
       "routing_key": null,
       "solar": null,
       "start_time": null,
-      "task": "apps.tasks.update_monthly_app_ip_counts",
+      "task": "apps.tasks.update_app_daily_stats",
       "total_run_count": 0
     },
     "model": "django_celery_beat.periodictask",
-    "pk": 12
+    "pk": 11
   },
   {
     "fields": {
