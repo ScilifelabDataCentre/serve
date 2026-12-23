@@ -949,9 +949,15 @@ def app_details(request, invenio_record_id):
     app_otherdata["parent_doi"] = (
         app_parent.pids.doi.identifier if app_parent and app_parent.pids and app_parent.pids.doi else None
     )
+    app_pk = app_otherdata["app_pk"]
+    # Get app status group (not status directly)
+    app_status_group = None
+    if app_pk and app_pk.isdigit():
+        base_app = BaseAppInstance.objects.select_related("app").filter(pk=8).first()
+        if base_app is not None:
+            app_status_group = base_app.get_status_group()
 
     # Visit statistics of the app, fetched daily from Matomo into AppDailyStats
-    app_pk = app_otherdata["app_pk"]
     stats_app = (
         BaseAppInstance.objects.select_related("subdomain").filter(pk=app_pk).first()
         if app_pk and app_pk.isdigit()
@@ -967,6 +973,7 @@ def app_details(request, invenio_record_id):
         "related_work": related_work,
         "app_otherdata": app_otherdata,
         "app_stats": app_stats,
+        "app_status_group": app_status_group,
     }
 
     return render(request, "common/app_details.html", context)

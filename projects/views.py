@@ -230,6 +230,11 @@ def change_description(request, project_slug):
 
         project.save()
 
+        messages.success(
+            request,
+            "Project name or description successfully changed.",
+        )
+
         log = ProjectLog(
             project=project,
             module="PR",
@@ -289,6 +294,10 @@ def create_environment(request, project_slug):
                 app=app,
             )
             environment.save()
+            messages.success(
+                request,
+                "Environment successfully created.",
+            )
     return HttpResponseRedirect(
         reverse(
             "projects:settings",
@@ -312,6 +321,10 @@ def delete_environment(request, project_slug):
 
             if can_environment_be_deleted:
                 environment.delete()
+                messages.success(
+                    request,
+                    "Environment successfully deleted.",
+                )
             else:
                 messages.error(
                     request,
@@ -392,6 +405,10 @@ def create_flavor(request, project_slug):
                 gpu_lim=gpu_req,
             )
             flavor.save()
+            messages.success(
+                request,
+                "Hardware option successfully created.",
+            )
     return HttpResponseRedirect(
         reverse(
             "projects:settings",
@@ -416,6 +433,10 @@ def delete_flavor(request, project_slug):
 
             if can_flavor_be_deleted:
                 flavor.delete()
+                messages.success(
+                    request,
+                    "Hardware option successfully deleted.",
+                )
             else:
                 messages.error(
                     request,
