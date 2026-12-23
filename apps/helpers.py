@@ -1,6 +1,7 @@
 import json
+from collections import Counter
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, NamedTuple, Optional, Type
 
 import regex as re
@@ -18,6 +19,8 @@ from prometheus_client.parser import text_string_to_metric_families
 
 from apps.constants import (
     APP_METADATA_EXCLUDED_FIELDS,
+    APP_STATS_PERIOD_DAYS,
+    APP_STATS_TOP_COUNT,
     DRAFT_VISIBILITY_INFO_KEY,
     UNIVERSITY_NAMES,
     AppActionOrigin,
@@ -42,7 +45,8 @@ from common.models import UserProfile
 from projects.models import Project
 from studio.utils import get_logger
 
-from .models import Apps, BaseAppInstance, K8sUserAppStatus, Subdomain
+from .models import AppDailyStats, Apps, BaseAppInstance, K8sUserAppStatus, Subdomain
+from .types_.app_stats import AppStats, AppStatsSummary, DailyAppStats, TopItem
 
 logger = get_logger(__name__)
 
@@ -1626,3 +1630,74 @@ def export_k8s_values_to_yaml(instances: QuerySet[BaseAppInstance] | Iterable[Ba
     except Exception as e:
         logger.error(f"Error converting values to YAML: {e}")
         raise ValueError(f"Error exporting values to YAML: {e}") from e
+
+
+def _top_items(counts: Counter, total: int) -> list[TopItem]:
+    """The APP_STATS_TOP_COUNT items with the highest counts, highest first, with their share of the total."""
+    return [
+        TopItem(name=name, count=count, percent=round(100 * count / total) if total else 0)
+        for name, count in counts.most_common(APP_STATS_TOP_COUNT)
+    ]
+
+
+def _summarize_app_daily_stats(rows: list[AppDailyStats], include_paths: bool) -> AppStatsSummary:
+    """
+    Sum AppDailyStats rows of one app, for one day or a period.
+    """
+    unique_rows = [row for row in rows if row.unique_visitors is not None]
+    bounce_rows = [row for row in rows if row.bounce_rate is not None and row.visits]
+    bounce_visits = sum(row.visits for row in bounce_rows)
+    countries = sum((Counter(row.countries) for row in rows), Counter())
+    # Page views, not visits: their share is of all page views
+    paths = sum((Counter(row.paths) for row in rows), Counter()) if include_paths else None
+
+    return AppStatsSummary(
+        visits=sum(row.visits for row in rows),
+        unique_visitors=sum(row.unique_visitors for row in unique_rows) if unique_rows else None,
+        bounce_rate=(
+            round(sum(row.bounce_rate * row.visits for row in bounce_rows) / bounce_visits) if bounce_visits else None
+        ),
+        top_countries=_top_items(countries, sum(countries.values())),
+        top_paths=_top_items(paths, sum(paths.values())) if paths is not None else None,
+    )
+
+
+def get_app_stats_summary(subdomain: str | None, include_paths: bool = False) -> AppStats | None:
+    """
+    Visit statistics of an app for the stats card on the app details page: the whole of the last
+    APP_STATS_PERIOD_DAYS days, and each of those days, from the app's AppDailyStats rows.
+    """
+    if not subdomain:
+        return None
+
+    end = timezone.localdate() - timedelta(days=1)  # Today's stats are fetched tomorrow
+    days = [end - timedelta(days=offset) for offset in range(APP_STATS_PERIOD_DAYS - 1, -1, -1)]
+    rows = AppDailyStats.objects.filter(subdomain=subdomain, date__range=(days[0], days[-1]))
+    if not include_paths:
+        # The paths can be large, and only the app owner sees them
+        rows = rows.defer("paths")
+    rows_by_day = {row.date: row for row in rows}
+    if not rows_by_day:
+        return None
+
+    max_visits = max(row.visits for row in rows_by_day.values())
+    daily = []
+    for day in days:
+        # A day without a row had no visits
+        row = rows_by_day.get(day)
+        summary = _summarize_app_daily_stats([row] if row else [], include_paths)
+        daily.append(
+            DailyAppStats(
+                **summary.model_dump(),
+                date=day,
+                percent_of_max=round(100 * summary.visits / max_visits) if max_visits else 0,
+            )
+        )
+
+    return AppStats(
+        period_days=APP_STATS_PERIOD_DAYS,
+        start_date=days[0],
+        end_date=days[-1],
+        period=_summarize_app_daily_stats(list(rows_by_day.values()), include_paths),
+        daily=daily,
+    )

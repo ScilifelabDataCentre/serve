@@ -55,6 +55,7 @@ from .helpers import (
     can_access_draft_instance,
     create_instance_from_form,
     generate_schema_org_compliant_app_metadata,
+    get_app_stats_summary,
     get_minio_usage,
 )
 from .models import BaseAppInstance
@@ -732,6 +733,11 @@ class SecretsView(View):
         return render(request, self.template, context)
 
 
+def is_app_owner(user, app: BaseAppInstance) -> bool:
+    """Whether the user is logged in and owns the app."""
+    return user.is_authenticated and app.owner_id == user.id
+
+
 def record_lookup(request, record_id):
     if record_id.isdigit():
         app_baseinstance = get_object_or_404(BaseAppInstance, pk=record_id)
@@ -943,19 +949,30 @@ def app_details(request, invenio_record_id):
     app_otherdata["parent_doi"] = (
         app_parent.pids.doi.identifier if app_parent and app_parent.pids and app_parent.pids.doi else None
     )
-
+    app_pk = app_otherdata["app_pk"]
     # Get app status group (not status directly)
     app_status_group = None
-    app_pk = app_otherdata["app_pk"]
     if app_pk and app_pk.isdigit():
         base_app = BaseAppInstance.objects.select_related("app").filter(pk=8).first()
         if base_app is not None:
             app_status_group = base_app.get_status_group()
 
+    # Visit statistics of the app, fetched daily from Matomo into AppDailyStats
+    stats_app = (
+        BaseAppInstance.objects.select_related("subdomain").filter(pk=app_pk).first()
+        if app_pk and app_pk.isdigit()
+        else None
+    )
+    app_stats = get_app_stats_summary(
+        stats_app.subdomain.subdomain if stats_app and stats_app.subdomain else None,
+        include_paths=bool(stats_app) and is_app_owner(request.user, stats_app),
+    )
+
     context = {
         "app_metadata": app_metadata,
         "related_work": related_work,
         "app_otherdata": app_otherdata,
+        "app_stats": app_stats,
         "app_status_group": app_status_group,
     }
 
@@ -999,7 +1016,13 @@ def app_metadata(request, app_id):
         )
         return response
 
-    return render(request, "common/app_metadata.html", {"app": app, "schema_dict": schema_dict})
+    # Visit statistics of the app, fetched daily from Matomo into AppDailyStats
+    app_stats = get_app_stats_summary(
+        app.subdomain.subdomain if app.subdomain else None,
+        include_paths=is_app_owner(request.user, app),
+    )
+
+    return render(request, "common/app_metadata.html", {"app": app, "schema_dict": schema_dict, "app_stats": app_stats})
 
 
 def app_tombstone(request, tombstone_data):

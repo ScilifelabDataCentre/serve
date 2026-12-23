@@ -1,0 +1,85 @@
+{# Visit statistics of a public app. Context: app_stats from apps.helpers.get_app_stats_summary #}
+{% load static %}
+{% if app_stats %}
+<div class="card shadow mb-4" id="app-stats-card">
+    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+      <h2 class="h5 mb-0">App analytics</h2>
+      <div class="d-flex align-items-center gap-2">
+        <span class="small text-muted" data-stats-label
+              data-period-label="Last {{ app_stats.period_days }} days">Last {{ app_stats.period_days }} days</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0 d-none" data-stats-reset>
+          Show all days
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="row g-3 text-center mb-3" aria-live="polite">
+        <div class="col-4">
+          <div class="h4 mb-0" data-stat="visits">{{ app_stats.period.visits }}</div>
+          <div class="small text-muted">Visits</div>
+        </div>
+        <div class="col-4">
+          <div class="h4 mb-0" data-stat="unique_visitors">{{ app_stats.period.unique_visitors|default_if_none:"–" }}</div>
+          <div class="small text-muted"
+               data-bs-toggle="tooltip"
+               data-bs-placement="top"
+               title="Counted per day: a visitor who came on several days counts once for each day">Unique visitors</div>
+        </div>
+        <div class="col-4">
+          <div class="h4 mb-0" data-stat="bounce_rate">{% if app_stats.period.bounce_rate is not None %}{{ app_stats.period.bounce_rate }}%{% else %}–{% endif %}</div>
+          <div class="small text-muted"
+               data-bs-toggle="tooltip"
+               data-bs-placement="top"
+               title="Share of visits that viewed only one page">Bounce rate</div>
+        </div>
+      </div>
+
+      <h3 class="h6">Visits per day <span class="small fw-normal text-muted">(select a day to see its stats)</span></h3>
+      <div class="d-flex align-items-end gap-1 mb-1" style="height: 80px;"
+           role="group"
+           aria-label="Visits per day from {{ app_stats.start_date|date:'Y-m-d' }} to {{ app_stats.end_date|date:'Y-m-d' }}">
+        {% for day in app_stats.daily %}
+          <button type="button"
+                  class="app-stats-day flex-fill h-100 p-0 border-0 bg-transparent d-flex align-items-end"
+                  data-day-index="{{ forloop.counter0 }}"
+                  aria-pressed="false"
+                  aria-label="{{ day.date|date:'Y-m-d' }}: {{ day.visits }} visit{{ day.visits|pluralize }}"
+                  data-bs-toggle="tooltip"
+                  data-bs-placement="top"
+                  title="{{ day.date|date:'Y-m-d' }}: {{ day.visits }} visit{{ day.visits|pluralize }}">
+            <span class="app-stats-bar d-block w-100 rounded-top"
+                  style="height: {{ day.percent_of_max }}%; min-height: 2px;"></span>
+          </button>
+        {% endfor %}
+      </div>
+      <div class="d-flex justify-content-between small text-muted mb-3">
+        <span>{{ app_stats.start_date|date:"Y-m-d" }}</span>
+        <span>{{ app_stats.end_date|date:"Y-m-d" }}</span>
+      </div>
+
+      <h3 class="h6">Top countries</h3>
+      <dl class="row small mb-0" data-stats-list="top_countries">
+        {% for item in app_stats.period.top_countries %}
+          {% include "common/app_stats_card_row.html" %}
+        {% empty %}
+          <dd class="col-12 text-muted mb-1">No visits</dd>
+        {% endfor %}
+      </dl>
+
+      {% if app_stats.period.top_paths is not None %}
+      <hr class="my-3">
+      <h3 class="h6">Top pages</h3>
+      <dl class="row small mb-0" data-stats-list="top_paths">
+        {% for item in app_stats.period.top_paths %}
+          {% include "common/app_stats_card_row.html" with monospace=True %}
+        {% empty %}
+          <dd class="col-12 text-muted mb-1">No page views</dd>
+        {% endfor %}
+      </dl>
+      {% endif %}
+    </div>
+</div>
+
+{{ app_stats.client_data|json_script:"app-stats-data" }}
+<script src="{% static 'js/app-stats-card.js' %}"></script>
+{% endif %}

@@ -185,5 +185,17 @@
             </div>
         </div>
     </div>
+
+    <div class="mt-4">
+        {% include 'common/app_stats_card.html' %}
+    </div>
 </div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll('#app-stats-card [data-bs-toggle="tooltip"]').forEach(function (el) {
+        new bootstrap.Tooltip(el)
+    })
+})
+</script>
 {% endblock %}
