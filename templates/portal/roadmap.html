@@ -25,38 +25,40 @@
 
       <div class="row">
 
-        <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
-          <div class="card">
+      <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
+            <div class="card">
               <div class="card-body">
-                <h4>Privileged user category</h4>
-                <p class="card-text">We will implement a new category of users that will have more permissions
-                  than regular users. For example, the privileged users will be allowed to create a higher number
-                of projects and apps as well as to get more storage per project.</p>
+                <h4>Better statistics about requests to individual apps</h4>
+                <p class="card-text">Currently, users can see the number of times a unique IP address
+                  has requested their app over the past 30 days in the project dashboard. We plan to improve on this by,
+                  for example, displaying information for a longer time period or showing a geographic distribution
+                of the IP addresses.</p>
               </div>
-                <div class="card-footer"><p>Planned for Q3 2026</p></div>
+                <div class="card-footer"><p>Planned for Q1 2027</p></div>
             </div>
-          </div>
+        </div>
+
+        <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
+        <div class="card">
+        <div class="card-body">
+          <h4>Dedicated container registry</h4>
+          <p class="card-text">We will remove the necessity to publish Docker images on external container registries.
+            Instead, users will be able to push their images to SciLifeLab Serve's own container registry.</p>
+        </div>
+          <div class="card-footer"><p>Planned Q1 2027</p></div>
+        </div>
+        </div>
 
       <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
         <div class="card">
         <div class="card-body">
-          <h4>Improved creation of apps using LLM-based tools</h4>
-          <p class="card-text">We will provide suitable documentation and templates to those who wish to use LLM-based tools
-            to create and publish apps on SciLifeLab Serve. We will also explore other ways to facilitate using LLM-based tools.
+          <h4>LLM token allocation for each app</h4>
+          <p class="card-text">We will provide a monthly LLM token allocation to each app on SciLifeLab Serve so that the
+            applications can make inference with one or more open-weight LLMs that we host. There will be no
+            need to handle API tokens manually.
           </p>
         </div>
-          <div class="card-footer"><p>Planned for Q3 2026</p></div>
-      </div>
-      </div>
-
-      <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
-        <div class="card">
-        <div class="card-body">
-          <h4>Access to an API endpoint to interact with LLM(s)</h4>
-          <p class="card-text">We will provide an API endpoint for application developers that will allow their apps to interact with one
-            or more LLMs. The apps will then need to be made available through SciLifeLab Serve.</p>
-        </div>
-          <div class="card-footer"><p>Planned for Q4 2026</p></div>
+          <div class="card-footer"><p>Planned for Q1 2027</p></div>
       </div>
       </div>
 
@@ -66,27 +68,40 @@
 
       <div class="row">
 
+        <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
+        <div class="card">
+        <div class="card-body">
+          <h4>Command line tool</h4>
+          <p class="card-text">We plan to build a command-line interface (CLI) tool to allow users to add or edit
+            models and applications on SciLifeLab Serve programmatically.
+          </p>
+        </div>
+          <div class="card-footer"><p>Planned for Q2 2027</p></div>
+      </div>
+      </div>
+
       <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
         <div class="card">
         <div class="card-body">
-          <h4>Dedicated container registry</h4>
-          <p class="card-text">We will remove the necessity to publish Docker images on external container registries.
-            Instead, users will be able to push their images to SciLifeLab Serve's own container registry.</p>
+          <h4>LLM empowered interactive development environments</h4>
+          <p class="card-text">We plan to offer web-based IDEs such as JupyterLab, RStudio etc. with an option to
+            connect them to LLMs for LLM-assisted work.
+          </p>
         </div>
-          <div class="card-footer"><p>Planned Q4 2026/Q1 2027</p></div>
+          <div class="card-footer"><p>Planned for Q2 2027</p></div>
       </div>
-        </div>
+      </div>
 
           <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
             <div class="card">
               <div class="card-body">
-                <h4>Better statistics about requests to individual apps</h4>
-                <p class="card-text">Currently, users can see the number of times a unique IP address
-                  has requested their app over the past 30 days in the project dashboard. We plan to improve on this by,
-                  for example, displaying information for a longer time period or showing a geographic distribution
-                of the IP addresses.</p>
+                <h4>Expanded metadata collection</h4>
+                <p class="card-text">We will collect more information about each application or model
+                  added to SciLifeLab Serve and store it with other metadata to align with newly
+                  emerging international standards.
+                </p>
               </div>
-                <div class="card-footer"><p>Planned for Q4 2026/Q1 2027</p></div>
+                <div class="card-footer"><p>Planned for Q2 2027</p></div>
             </div>
           </div>
 
@@ -105,7 +120,7 @@
                   credentials (and without the need to register separately). Those who do not have these credentials will be able to
                 log in using a login and a password as before.</p>
               </div>
-                <div class="card-footer"><p>Planned 2026-2027</p></div>
+                <div class="card-footer"><p>Planned for Q3 2027</p></div>
             </div>
           </div>
 
@@ -116,7 +131,7 @@
           <p class="card-text">We will improve the user experience and usability of deploying and using machine learning models
             through SciLifeLab Serve.</p>
         </div>
-          <div class="card-footer"><p>Planned 2026-2027</p></div>
+          <div class="card-footer"><p>Planned for 2027</p></div>
       </div>
         </div>
 
@@ -127,7 +142,7 @@
           <p class="card-text">We will integrate an interface allowing to build data science applications by interacting with an LLM
             through a chat interface. These applications can then be published on SciLifeLab Serve.</p>
         </div>
-          <div class="card-footer"><p>Planned 2026-2027</p></div>
+          <div class="card-footer"><p>Planned for 2027</p></div>
       </div>
         </div>
 
@@ -138,6 +153,30 @@
       <div class="row">
 
       <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
+          <div class="card">
+              <div class="card-body">
+                <h4>Privileged user category</h4>
+                <p class="card-text">We will implement a new category of users that will have more permissions
+                  than regular users. For example, the privileged users will be allowed to create a higher number
+                of projects and apps as well as to get more storage per project.</p>
+              </div>
+                <div class="card-footer"><p>Released Q4 2026</p></div>
+            </div>
+          </div>
+
+      <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
+        <div class="card">
+        <div class="card-body">
+          <h4>Improved creation of apps using LLM-based tools</h4>
+          <p class="card-text">We will provide suitable documentation and templates to those who wish to use LLM-based tools
+            to create and publish apps on SciLifeLab Serve. We will also explore other ways to facilitate using LLM-based tools.
+          </p>
+        </div>
+          <div class="card-footer"><p>Released Q4 2026</p></div>
+      </div>
+      </div>
+
+      <div class="col-lg-4 mt-2 mb-3 mt-lg-0">
       <div class="card">
         <div class="card-body">
           <h4>Metadata and FAIR improvements</h4>
@@ -145,7 +184,7 @@
             (such as list of authors and source of funding). We will also be registering Digital Object Identifiers
             (DOIs) to allow tracking of metadata and citation of applications and models.</p>
         </div>
-          <div class="card-footer"><p>Released for Q2 2026</p></div>
+          <div class="card-footer"><p>Released Q2 2026</p></div>
       </div>
       </div>
 

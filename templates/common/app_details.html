@@ -53,6 +53,14 @@
         href="{{ app_otherdata.app_url }}"
         target="_blank"
         class="btn btn-primary">Launch (new tab)</a>
+        {% if app_status_group is not None %}
+            <i data-bs-toggle="tooltip"
+            data-bs-placement="top"
+            data-bs-delay='{"show": 500, "hide": 0}'
+            title="{% if app_status_group == 'success' %}Running{% else %}Waiting{% endif %}"
+            style="color: {% if app_status_group == 'success' %}var(--serve-teal){% else %}orange{% endif %};"
+            class="bi bi-circle-fill align-items-center mt-1"></i>
+        {% endif %}
         {% endif %}
     </div>
 
