@@ -129,9 +129,11 @@ if (Cypress.env('create_resources') === true) {
             cy.visit("/projects/")
             cy.contains('.card-title', project_name).parents('.card-body').siblings('.card-footer').find('a:contains("Open")').first().click()
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
+            cy.get('#id_access input[type="radio"]:checked').should('not.exist')
+            cy.contains('button.accordion-button', 'Advanced settings').should('have.attr', 'aria-expanded', 'false')
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Public')
+            cy.selectAppVisibility('public')
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
             cy.get('#id_port').clear().type(image_port)
@@ -139,7 +141,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('a[href*="settings/?tab=storage"]')
                 .should('be.visible')
                 .should('contain', 'Manage storage');
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // Though Shiny Proxy apps can take a long time to start
@@ -155,7 +157,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Public')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'public')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
 
@@ -167,8 +169,8 @@ if (Cypress.env('create_resources') === true) {
             cy.logf("Checking that instructions for running the app locally are displayed on public apps page", Cypress.currentTest)
             cy.get('a[data-bs-target="#dockerInfoModal"]').first().click()
             cy.get('div#dockerInfoModal').should('be.visible')
-            cy.get('code').first().should('contain', image_name)
-            cy.get('code').first().should('contain', image_port)
+            cy.get('#app-docker-command').should('contain', image_name)
+            cy.get('#app-docker-command').should('contain', image_port)
             cy.get('div.docker-info-modal-footer').find('button').contains('Close').click()
 
             cy.logf("Checking that source code URL is displayed on the public apps page", Cypress.currentTest)
@@ -221,14 +223,13 @@ if (Cypress.env('create_resources') === true) {
 
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Public')
+            cy.selectAppVisibility('public')
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
             cy.get('#id_port').clear().type(image_port)
-            //cy.get('button.accordion-button.collapsed[data-bs-target="#advanced-settings"]').click() // Go to Advanced settings
-            cy.get('#id_default_url_subpath').clear().type(default_url_subpath) // provide default_url_subpath
+            cy.getAppAdvancedField('#id_default_url_subpath').clear().type(default_url_subpath) // provide default_url_subpath
 
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
             // Back on project page
             cy.url().should("not.include", "/apps/settings")
@@ -255,11 +256,10 @@ if (Cypress.env('create_resources') === true) {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Public')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'public')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
-            //cy.get('button.accordion-button.collapsed[data-bs-target="#advanced-settings"]').click() // Go to Advanced settings
-            cy.get('#id_default_url_subpath').should('have.value', default_url_subpath)
+            cy.getAppAdvancedField('#id_default_url_subpath').should('have.value', default_url_subpath)
 
             // Verify that the public dash app cannot be deleted (due to DOI protection)
             cy.logf("Verifying that the public dash app cannot be deleted by regular users", Cypress.currentTest)
@@ -296,12 +296,12 @@ if (Cypress.env('create_resources') === true) {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Public')
+            cy.selectAppVisibility('public')
             cy.get('#id_volume').select(volume_display_text)
             cy.get('a[href*="settings/?tab=storage"]')
                 .should('be.visible')
                 .should('contain', 'Manage storage');
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // Check that the app was created and verify the app status
@@ -323,7 +323,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Public')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'public')
             cy.get('#id_volume').find(':selected').should('contain', 'project-vol')
 
             // Verify that the public tissuumaps app cannot be deleted (due to DOI protection)
@@ -363,7 +363,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Public')
+            cy.selectAppVisibility('public')
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
             cy.get('#id_port').clear().type(image_port)
@@ -371,7 +371,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('a[href*="settings/?tab=storage"]')
                 .should('be.visible')
                 .should('contain', 'Manage storage');
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
             // Back on project page
             cy.url().should("not.include", "/apps/settings")
@@ -389,7 +389,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Public')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'public')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
 
@@ -430,7 +430,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Public')
+            cy.selectAppVisibility('public')
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
             cy.get('#id_port').clear().type(image_port)
@@ -438,7 +438,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('a[href*="settings/?tab=storage"]')
                 .should('be.visible')
                 .should('contain', 'Manage storage');
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
             // Back on project page
             cy.url().should("not.include", "/apps/settings")
@@ -456,7 +456,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Public')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'public')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
 
@@ -477,6 +477,169 @@ if (Cypress.env('create_resources') === true) {
             cy.get("title").should("have.text", "Apps and models | SciLifeLab Serve (beta)")
             cy.get('[data-cy="apps-status-title"]').should('contain', 'Applications & models')
             cy.contains('h4.card-title', app_name, { timeout: longCmdTimeoutMs }).should('exist')
+        })
+
+        it("can deploy a file manager app", { defaultCommandTimeout: defaultCmdTimeoutMs }, () => {
+            // Names of objects to create
+            const project_name = TEST_PROJECT_DATA.project_name
+            const app_type = "File Manager"
+            const app_name = "File Manager"
+
+            // Create File Manager app
+            cy.logf("Creating a file manager app", Cypress.currentTest)
+            cy.visit("/projects/")
+            cy.contains('.card-title', project_name).parents('.card-body').siblings('.card-footer').find('a:contains("Open")').first().click()
+            cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
+
+            cy.get('h1').should('contain', 'Create Filemanager')
+            cy.get('#id_volume option').contains('project-vol').should('exist')
+            cy.get('#submit-id-submit').should('be.visible').click()
+
+
+            // Back on project page
+            cy.url().should("not.include", "/apps/settings")
+            cy.get('h3').should('have.text', project_name);
+
+            // Check that the app was created and verify the app status
+            // The initial app status and latest user action:
+            verifyAppStatus(app_name, "Creating", "Project", "Creating")
+
+        })
+
+        it("can deploy a rstudio app", { defaultCommandTimeout: defaultCmdTimeoutMs }, () => {
+            // Names of objects to create
+            const project_name = TEST_PROJECT_DATA.project_name
+            const app_type = "RStudio"
+            const app_name = "e2e-rstudio-example"
+
+            // Create RStudio app
+            cy.logf("Creating a rstudio app", Cypress.currentTest)
+            cy.visit("/projects/")
+            cy.contains('.card-title', project_name).parents('.card-body').siblings('.card-footer').find('a:contains("Open")').first().click()
+            cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
+
+            cy.get('h1').should('contain', 'Create RStudio')
+            cy.get('#id_volume option').contains('project-vol').should('exist')
+            cy.get('#id_name').type(app_name)
+            cy.selectAppVisibility('project')
+            cy.submitAppForm()
+
+            // Back on project page
+            cy.url().should("not.include", "/apps/settings")
+            cy.get('h3').should('have.text', project_name);
+
+            // Check that the app was created and verify the app status
+            // The initial app status and latest user action:
+            verifyAppStatus(app_name, "Creating", "Project", "Creating")
+        })
+
+        it("can deploy a jupyter lab app", { defaultCommandTimeout: defaultCmdTimeoutMs }, () => {
+            // Names of objects to create
+            const project_name = TEST_PROJECT_DATA.project_name
+            const app_type = "Jupyter Lab"
+            const app_name = "e2e-jupyterlab-example"
+
+            // Create Jupyter Lab app
+            cy.logf("Creating a jupyter lab app", Cypress.currentTest)
+            cy.visit("/projects/")
+            cy.contains('.card-title', project_name).parents('.card-body').siblings('.card-footer').find('a:contains("Open")').first().click()
+            cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
+
+            cy.get('h1').should('contain', 'Create JupyterLab')
+            cy.get('#id_volume option').contains('project-vol').should('exist')
+            cy.get('#id_name').type(app_name)
+            cy.selectAppVisibility('project')
+            cy.submitAppForm()
+
+            // Back on project page
+            cy.url().should("not.include", "/apps/settings")
+            cy.get('h3').should('have.text', project_name);
+
+            // Check that the app was created and verify the app status
+            // The initial app status and latest user action:
+            verifyAppStatus(app_name, "Creating", "Project", "Creating")
+        })
+
+        it("can deploy a vs code app", { defaultCommandTimeout: defaultCmdTimeoutMs }, () => {
+            // Names of objects to create
+            const project_name = TEST_PROJECT_DATA.project_name
+            const app_type = "VS Code"
+            const app_name = "e2e-vscode-example"
+
+            // Create VS Code app
+            cy.logf("Creating a vs code app", Cypress.currentTest)
+            cy.visit("/projects/")
+            cy.contains('.card-title', project_name).parents('.card-body').siblings('.card-footer').find('a:contains("Open")').first().click()
+            cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
+
+            cy.get('h1').should('contain', 'Create VS Code')
+            cy.get('#id_volume option').contains('project-vol').should('exist')
+            cy.get('#id_name').type(app_name)
+            cy.selectAppVisibility('project')
+            cy.submitAppForm()
+
+            // Back on project page
+            cy.url().should("not.include", "/apps/settings")
+            cy.get('h3').should('have.text', project_name);
+
+            // Check that the app was created and verify the app status
+            // The initial app status and latest user action:
+            verifyAppStatus(app_name, "Creating", "Project", "Creating")
+        })
+
+        it("can deploy a mlflow app", { defaultCommandTimeout: defaultCmdTimeoutMs }, () => {
+            // Names of objects to create
+            const project_name = TEST_PROJECT_DATA.project_name
+            const app_name = "e2e-mlflow-example"
+            const app_type = "MLFlow"
+
+            // Create MLFlow app
+            cy.logf("Creating a mlflow app", Cypress.currentTest)
+            cy.visit("/projects/")
+            cy.contains('.card-title', project_name).parents('.card-body').siblings('.card-footer').find('a:contains("Open")').first().click()
+            cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
+            cy.url().should('contain', '/apps/create/mlflow')
+            cy.get('h1').should('contain', 'Create MLFlow App')
+            cy.get('#id_name').type(app_name)
+            cy.submitAppForm()
+
+            // Back on project page
+            cy.url().should("not.include", "/apps/settings")
+            cy.get('h3').should('have.text', project_name);
+
+            // Check that the app was created and verify the app status
+            // The initial app status and latest user action:
+            verifyAppStatus(app_name, "Creating", "", "Creating")
+        })
+
+        it("can deploy a depictio app", { defaultCommandTimeout: defaultCmdTimeoutMs }, () => {
+            // Test to create and delete a Depictio app
+            // Names of objects to create
+            const project_name = TEST_PROJECT_DATA.project_name
+            const app_name = "e2e-depictio-example"
+            const app_description = "e2e-depictio-description"
+            const app_type = "Depictio"
+
+            // Create Depictio App
+            cy.logf("Creating a depictio app", Cypress.currentTest)
+            cy.visit("/projects/")
+            cy.contains('.card-title', project_name).parents('.card-body').siblings('.card-footer').find('a:contains("Open")').first().click()
+            cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
+            cy.get('h1').should('contain', 'Create Depictio App')
+            cy.get('#creatorsSortableList').should('exist')
+            cy.get('#id_name').type(app_name)
+            cy.get('#id_description').type(app_description)
+            cy.selectAppVisibility('public')
+            cy.submitAppForm()
+            cy.completeAppSubmissionFlow()
+
+            // Back on project page
+            cy.url().should("not.include", "/apps/settings")
+            cy.get('h3').should('have.text', project_name);
+
+            // Check that the app was created and verify the app status
+            // The initial app status and latest user action:
+            verifyAppStatus(app_name, "Creating", "Public", "Creating")
         })
 
         after(() => {

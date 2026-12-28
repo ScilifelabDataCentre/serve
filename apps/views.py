@@ -28,6 +28,10 @@ from guardian.decorators import permission_required_or_403
 from rest_framework.exceptions import NotFound
 
 from apps.constants import INVENIO_RECORD_REMOVAL_REASON_LABELS, AppActionOrigin
+from apps.environment_variables import (
+    ENVIRONMENT_NAME,
+    public_environment_configuration,
+)
 from apps.types_.subdomain import SubdomainCandidateName, SubdomainChangeError
 from common.auth_cache import (
     build_cache_key,
@@ -48,6 +52,7 @@ from studio.utils import get_logger
 from .app_registry import APP_REGISTRY
 from .gpu import GpuUnavailableError
 from .helpers import (
+    can_access_draft_instance,
     create_instance_from_form,
     generate_schema_org_compliant_app_metadata,
     get_minio_usage,
@@ -57,6 +62,7 @@ from .progress import (
     build_progress_state,
     build_progress_status_api_url,
     build_project_app_path,
+    get_draft_workflow_from_request,
     get_progress_mode_from_request,
     get_progress_started_at_from_request,
     get_progress_tasks,
@@ -92,6 +98,7 @@ def _build_background_task_status_cache_key(
     progress_mode: str,
     progress_started_at,
     skip_deploy: bool,
+    draft_workflow: bool,
 ) -> str:
     started_at = progress_started_at.isoformat() if progress_started_at is not None else ""
     return build_cache_key(
@@ -103,6 +110,7 @@ def _build_background_task_status_cache_key(
         progress_mode,
         started_at,
         skip_deploy,
+        draft_workflow,
     )
 
 
@@ -146,6 +154,8 @@ class GetLogs(View):
     def get(self, request, project, app_slug, app_id):
         project = self.get_project(project)
         instance = self.get_instance(project, app_slug, app_id)
+        if not can_access_draft_instance(instance, request.user):
+            raise PermissionDenied()
 
         context = {"instance": instance, "project": project}
         return render(request, self.template, context)
@@ -158,6 +168,8 @@ class GetLogs(View):
         instance = self.get_instance(project, app_slug, app_id, post=True)
         if isinstance(instance, JsonResponse):
             return instance
+        if not can_access_draft_instance(instance, request.user):
+            return JsonResponse({"error": "Permission denied"}, status=403)
 
         if instance.subdomain is None:
             return JsonResponse({"error": "This app has been deleted and no longer has logs."}, status=404)
@@ -241,7 +253,15 @@ class GetStatusView(CachedProjectPermissionRequiredMixin):
                 instances = orm_model.objects.filter(pk__in=arr, project__slug=project)
 
                 for instance in instances:
-                    status = instance.get_app_status()
+                    if not can_access_draft_instance(instance, request.user):
+                        continue
+                    # Draft apps are not deployed, so no status to display.
+                    if instance.latest_user_action == "Draft":
+                        status = ""
+                        status_group = ""
+                    else:
+                        status = instance.get_app_status()
+                        status_group = instance.get_status_group()
 
                     # Also set the k8s app status
                     k8s_app_status_object = instance.k8s_user_app_status
@@ -249,8 +269,6 @@ class GetStatusView(CachedProjectPermissionRequiredMixin):
                         k8s_app_status = k8s_app_status_object.status
                     else:
                         k8s_app_status = None
-
-                    status_group = instance.get_status_group()
 
                     obj = {
                         "status": status,
@@ -277,6 +295,8 @@ def delete(request, project, app_slug, app_id):
     instance = model_class.objects.filter(pk=app_id, project__slug=project).first() if app_id else None
 
     if instance is None:
+        raise PermissionDenied()
+    if not can_access_draft_instance(instance, request.user):
         raise PermissionDenied()
 
     if not instance.app.user_can_delete:
@@ -379,6 +399,7 @@ class CreateApp(View):
         # TODO Same as in get method
         project_slug = project
         project = Project.objects.get(slug=project_slug)
+        is_save_draft = request.POST.get("action") == "save_draft"
 
         form = self.get_form(request, project, app_slug, app_id)
         if form is None:
@@ -401,6 +422,10 @@ class CreateApp(View):
             )
 
         if not form.is_valid():
+            if is_save_draft and getattr(form, "draft_visibility", None):
+                # Restore the submitted visibility after draft validation.
+                form.data = form.data.copy()
+                form.data["access"] = form.draft_visibility
             return render_form_with_errors()
 
         # Otherwise we can create the instance
@@ -414,9 +439,10 @@ class CreateApp(View):
         except SubdomainChangeError as exc:
             form.add_error("subdomain", exc.ui_error)
             return render_form_with_errors()
+
         # Redirects everyone (including admins) after creation; admins can still
         # open the deployment pages (/progress, /details, /tasks) directly.
-        if not form.instance.app.should_display_deployment_details:
+        if not is_save_draft and not form.instance.app.should_display_deployment_details:
             return HttpResponseRedirect(reverse("projects:details", kwargs={"project_slug": project_slug}))
 
         if not result.workflow_started:
@@ -430,6 +456,8 @@ class CreateApp(View):
             progress_query["started_at"] = result.progress_started_at
         if result.skip_deploy:
             progress_query["skip_deploy"] = "true"
+        if is_save_draft:
+            progress_query["draft"] = "true"
         if progress_query:
             progress_url = f"{progress_url}?{urlencode(progress_query)}"
         return HttpResponseRedirect(progress_url)
@@ -457,9 +485,34 @@ class CreateApp(View):
 
         if app_id and instance is None:
             return None
+        if app_id and not can_access_draft_instance(instance, request.user):
+            return None
+
+        is_save_draft = request.method == "POST" and request.POST.get("action") == "save_draft"
+        model_supports_draft = any(value == "draft" for value, _ in model_class._meta.get_field("access").choices)
+        can_save_draft = (
+            getattr(form_class, "draft_action_enabled", True)
+            and model_supports_draft
+            and (instance is None or instance.latest_user_action == "Draft")
+        )
+        if is_save_draft and not can_save_draft:
+            raise PermissionDenied("Saving this app as a draft is not allowed.")
 
         if user_can_edit or user_can_create:
-            form = form_class(request.POST or None, project_pk=project.pk, instance=instance, request=request)
+            form_data = request.POST or None
+            draft_visibility = None
+            if is_save_draft:
+                form_data = request.POST.copy()
+                submitted_access = form_data.get("access")
+                valid_access_values = {
+                    value for value, _ in model_class._meta.get_field("access").choices if value != "draft"
+                }
+                if submitted_access in valid_access_values:
+                    draft_visibility = submitted_access
+                form_data["access"] = "draft"
+            form = form_class(form_data, project_pk=project.pk, instance=instance, request=request)
+            if is_save_draft:
+                form.draft_visibility = draft_visibility
 
             # Disable access field for public apps to prevent changing access mode
             if app_id and instance and hasattr(instance, "access") and instance.access == "public":
@@ -490,18 +543,28 @@ class DeploymentProgressView(View):
 
     def get(self, request, project, app_slug, app_id):
         project_obj, instance = get_project_app_instance(project, app_slug, app_id)
-        if _should_restrict_deployment_details(request, instance):
+        if not can_access_draft_instance(instance, request.user):
+            raise PermissionDenied()
+        skip_deploy = get_skip_deploy_from_request(request)
+        draft_workflow = instance.latest_user_action == "Draft" and (
+            get_draft_workflow_from_request(request) or skip_deploy
+        )
+        if not draft_workflow and _should_restrict_deployment_details(request, instance):
             return HttpResponseRedirect(reverse("projects:details", kwargs={"project_slug": project_obj.slug}))
 
         progress_mode = get_progress_mode_from_request(request) or "deploy"
         progress_started_at = get_progress_started_at_from_request(request)
-        skip_deploy = get_skip_deploy_from_request(request)
         progress_state = build_progress_state(
             instance,
             progress_mode=progress_mode,
             progress_started_at=progress_started_at,
             skip_deploy=skip_deploy,
+            draft_workflow=draft_workflow,
         )
+
+        detail_url = build_project_app_path(str(project_obj.slug), f"details/{app_slug}/{instance.pk}")
+        form_url = build_project_app_path(str(project_obj.slug), f"settings/{app_slug}/{instance.pk}")
+        project_url = reverse("projects:details", kwargs={"project_slug": project_obj.slug})
 
         context = {
             "instance": instance,
@@ -515,9 +578,13 @@ class DeploymentProgressView(View):
                 progress_mode=progress_mode,
                 progress_started_at=progress_started_at,
                 skip_deploy=skip_deploy,
+                draft_workflow=draft_workflow,
             ),
-            "detail_url": build_project_app_path(str(project_obj.slug), f"details/{app_slug}/{instance.pk}"),
-            "form_url": build_project_app_path(str(project_obj.slug), f"settings/{app_slug}/{instance.pk}"),
+            "detail_url": detail_url,
+            "form_url": form_url,
+            "project_url": project_url,
+            "success_url": project_url if draft_workflow else detail_url,
+            "is_draft_workflow": draft_workflow,
         }
 
         return render(request, self.template, context)
@@ -532,6 +599,8 @@ class AppDetailsView(View):
 
     def get(self, request, project, app_slug, app_id):
         project_obj, instance = get_project_app_instance(project, app_slug, app_id)
+        if not can_access_draft_instance(instance, request.user):
+            raise PermissionDenied()
         if _should_restrict_deployment_details(request, instance):
             return HttpResponseRedirect(reverse("projects:details", kwargs={"project_slug": project_obj.slug}))
 
@@ -597,47 +666,59 @@ class SecretsView(View):
 
     def get(self, request, project, app_slug, app_id):
         _, instance = get_project_app_instance(project, app_slug, app_id)
+        if not can_access_draft_instance(instance, request.user):
+            raise PermissionDenied()
 
         username, password = None, None
-        if instance.get_app_status() == "Running":
-            subdomain = instance.subdomain
-            # If release name contains chart name it will be used as a full name.
-            # see here: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_names.tpl#L21-L37
-            if "mlflow" in subdomain.subdomain.lower():
-                secret_name = f"{subdomain.subdomain}-tracking"
+        subdomain = instance.subdomain
+        # If release name contains chart name it will be used as a full name.
+        # see here: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_names.tpl#L21-L37
+        if "mlflow" in subdomain.subdomain.lower():
+            secret_name = f"{subdomain.subdomain}-tracking"
+        else:
+            secret_name = f"{subdomain.subdomain}-mlflow-tracking"
+        try:
+            result = subprocess.run(
+                ("kubectl get secret " f"--namespace {settings.NAMESPACE} {secret_name} " "-o json").split(),
+                check=True,
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+
+            secret = json.loads(result.stdout)
+            data = secret["data"]
+            username = base64.b64decode(data["admin-user"]).decode()
+            password = base64.b64decode(data["admin-password"]).decode()
+
+        except subprocess.CalledProcessError as exc:
+            message = exc.stderr
+            if "NotFound" in message:
+                messages.error(
+                    request,
+                    (
+                        "Secret or Namespace does not exist. Please try again later. "
+                        "If the problem persists, please contact us at serve@scilifelab.se."
+                    ),
+                )
+            elif "Forbidden" in message:
+                messages.error(request, "Insufficient Kubernetes permission. Please contact us at serve@scilifelab.se.")
             else:
-                secret_name = f"{subdomain.subdomain}-mlflow-tracking"
-            username = subprocess.run(
-                (
-                    "kubectl get secret "
-                    f"--namespace {settings.NAMESPACE} {secret_name} "
-                    '-o jsonpath="{.data.admin-user}"'
-                ).split(),
-                check=True,
-                text=True,
-                capture_output=True,
-                timeout=10,
-            ).stdout
-            username = base64.b64decode(username).decode()
-            password = subprocess.run(
-                (
-                    "kubectl get secret "
-                    f"--namespace {settings.NAMESPACE} {secret_name} "
-                    '-o jsonpath="{.data.admin-password}"'
-                ).split(),
-                check=True,
-                text=True,
-                capture_output=True,
-                timeout=10,
-            ).stdout
-            password = base64.b64decode(password).decode()
+                messages.error(
+                    request,
+                    "An error occurred while retrieving MLFlow credentials. Please contact us at serve@scilifelab.se.",
+                )
+            return HttpResponseRedirect(reverse("projects:details", kwargs={"project_slug": str(project)}))
+        except subprocess.TimeoutExpired:
+            logger.exception("Retrieving MLFlow credentials timed out.")
+            messages.error(request, "Retrieving MLFlow credentials timed out. Please try again later.")
+            return HttpResponseRedirect(reverse("projects:details", kwargs={"project_slug": str(project)}))
 
         minio_used_gib = minio_total_gib = minio_remaining_gib = None
-        if instance.get_app_status() == "Running":
-            result = get_minio_usage(f"{subdomain.subdomain}-minio")
-            if result is not None:
-                minio_used_gib, minio_total_gib = result
-                minio_remaining_gib = minio_total_gib - minio_used_gib
+        result = get_minio_usage(f"{subdomain.subdomain}-minio")
+        if result is not None:
+            minio_used_gib, minio_total_gib = result
+            minio_remaining_gib = minio_total_gib - minio_used_gib
 
         context = {
             "mlflow_username": username,
@@ -750,6 +831,9 @@ def app_details(request, invenio_record_id):
     )
 
     technical_parts = {}
+    technical_description, has_environment_values, environment_values_json = technical_description.partition(
+        "; Environment variables: "
+    )
     if technical_description:
         technical_parts = {
             key.strip(): value.strip()
@@ -761,6 +845,50 @@ def app_details(request, invenio_record_id):
     app_otherdata["app_url"] = technical_parts.get("URL of latest version deployment")
     app_otherdata["docker_image"] = technical_parts.get("Docker image")
     app_otherdata["docker_port"] = technical_parts.get("Docker image port")
+    if has_environment_values:
+        try:
+            environment_values = json.loads(environment_values_json.rstrip("; "))
+        except (TypeError, ValueError):
+            environment_values = {}
+        environment_values = (
+            {
+                name: value
+                for name, value in environment_values.items()
+                if isinstance(name, str) and ENVIRONMENT_NAME.fullmatch(name) and isinstance(value, str)
+            }
+            if isinstance(environment_values, dict)
+            else {}
+        )
+        environment_names = list(environment_values)
+    else:
+        try:
+            environment_names = json.loads(technical_parts.get("Environment variable names", "[]"))
+        except (TypeError, ValueError):
+            environment_names = []
+    app_otherdata["environment_names"] = (
+        [name for name in environment_names if isinstance(name, str) and ENVIRONMENT_NAME.fullmatch(name)]
+        if isinstance(environment_names, list)
+        else []
+    )
+    if has_environment_values:
+        app_otherdata["environment_configuration"] = json.dumps(environment_values)
+    else:
+        app_pk = app_otherdata["app_pk"]
+        base_app = (
+            BaseAppInstance.objects.select_related("app").filter(pk=app_pk).first()
+            if app_pk and app_pk.isdigit()
+            else None
+        )
+        model_class = APP_REGISTRY.get_orm_model(base_app.app.slug) if base_app else None
+        current_app = model_class.objects.filter(pk=app_pk).first() if model_class else None
+        app_otherdata["environment_configuration"] = json.dumps(
+            public_environment_configuration(current_app)
+            if current_app and current_app.invenio_record_id == invenio_record_id
+            else {}
+        )
+    app_otherdata["has_unlisted_environment_variables"] = (
+        technical_parts.get("Additional variables from Secret imports") == "true"
+    )
     mounted_volume = technical_parts.get("Mounted volume")
     app_otherdata["mounted_volume"] = mounted_volume.lower() == "true" if mounted_volume else None
     app_otherdata["volume_mount_path"] = technical_parts.get("Volume mount path")
@@ -816,10 +944,19 @@ def app_details(request, invenio_record_id):
         app_parent.pids.doi.identifier if app_parent and app_parent.pids and app_parent.pids.doi else None
     )
 
+    # Get app status group (not status directly)
+    app_status_group = None
+    app_pk = app_otherdata["app_pk"]
+    if app_pk and app_pk.isdigit():
+        base_app = BaseAppInstance.objects.select_related("app").filter(pk=8).first()
+        if base_app is not None:
+            app_status_group = base_app.get_status_group()
+
     context = {
         "app_metadata": app_metadata,
         "related_work": related_work,
         "app_otherdata": app_otherdata,
+        "app_status_group": app_status_group,
     }
 
     return render(request, "common/app_details.html", context)
@@ -909,6 +1046,8 @@ class BackgroundTasksView(View):
 
     def get(self, request, project, app_slug, app_id):
         project_obj, instance = get_project_app_instance(project, app_slug, app_id)
+        if not can_access_draft_instance(instance, request.user):
+            raise PermissionDenied()
         if _should_restrict_deployment_details(request, instance):
             return HttpResponseRedirect(reverse("projects:details", kwargs={"project_slug": project_obj.slug}))
 
@@ -949,6 +1088,17 @@ class BackgroundTaskStatusAPI(CachedProjectPermissionRequiredMixin):
         progress_mode = get_progress_mode_from_request(request) or "deploy"
         progress_started_at = get_progress_started_at_from_request(request)
         skip_deploy = get_skip_deploy_from_request(request)
+        draft_workflow_requested = get_draft_workflow_from_request(request)
+
+        try:
+            _, instance = get_project_app_instance(project, app_slug, app_id)
+        except (Http404, PermissionDenied):
+            return JsonResponse({"error": "App instance not found"}, status=404)
+        if not can_access_draft_instance(instance, request.user):
+            return JsonResponse({"error": "App instance not found"}, status=404)
+        draft_workflow = instance.latest_user_action == "Draft" and (draft_workflow_requested or skip_deploy)
+        if not draft_workflow and _should_restrict_deployment_details(request, instance):
+            return JsonResponse({"error": "Deployment details are available to administrators only."}, status=403)
 
         cache_timeout = _background_task_status_cache_timeout()
         cache_key = _build_background_task_status_cache_key(
@@ -959,24 +1109,19 @@ class BackgroundTaskStatusAPI(CachedProjectPermissionRequiredMixin):
             progress_mode,
             progress_started_at,
             skip_deploy,
+            draft_workflow,
         )
         if cache_timeout > 0:
             cached_value = get_cached_value(cache_key)
             if not is_cache_miss(cached_value) and isinstance(cached_value, dict):
                 return JsonResponse(cached_value)
 
-        try:
-            _, instance = get_project_app_instance(project, app_slug, app_id)
-        except (Http404, PermissionDenied):
-            return JsonResponse({"error": "App instance not found"}, status=404)
-        if _should_restrict_deployment_details(request, instance):
-            return JsonResponse({"error": "Deployment details are available to administrators only."}, status=403)
-
         progress_state = build_progress_state(
             instance,
             progress_mode=progress_mode,
             progress_started_at=progress_started_at,
             skip_deploy=skip_deploy,
+            draft_workflow=draft_workflow,
         )
 
         response_data = {
@@ -1009,6 +1154,8 @@ class RetryBackgroundTaskView(View):
             instance = model_class.objects.get(pk=app_id, project__slug=project)
         except model_class.DoesNotExist:
             return JsonResponse({"error": "App instance not found"}, status=404)
+        if not can_access_draft_instance(instance, request.user):
+            raise PermissionDenied()
         if _should_restrict_deployment_details(request, instance):
             raise PermissionDenied("Deployment details are available to administrators only.")
 

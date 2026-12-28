@@ -1,11 +1,12 @@
 from crispy_bootstrap5.bootstrap5 import BS5Accordion
 from crispy_forms.bootstrap import Accordion, AccordionGroup, PrependedText
-from crispy_forms.layout import HTML, Div, Layout
+from crispy_forms.layout import HTML, Div
 from django import forms
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 
 from apps.forms.base import AppBaseForm
+from apps.forms.environment_variables import EnvironmentVariablesMixin
 from apps.forms.field.common import SRVCommonDivField
 from apps.forms.field.widget import FlavorSelect
 from apps.forms.mixins import (
@@ -20,7 +21,9 @@ from projects.models import Flavor
 __all__ = ["CustomAppForm"]
 
 
-class CustomAppForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixin, CreatorsMixin, AppBaseForm):
+class CustomAppForm(
+    EnvironmentVariablesMixin, StorageMixin, ContainerImageMixin, KeywordTagsValidationMixin, CreatorsMixin, AppBaseForm
+):
     flavor = forms.ModelChoiceField(
         queryset=Flavor.objects.none(), required=False, empty_label=None, widget=FlavorSelect
     )
@@ -98,12 +101,8 @@ class CustomAppForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixi
         general_fields = [
             SRVCommonDivField("name", required=True),
             SRVCommonDivField("description", rows=4, required=True),
+            SRVCommonDivField("note_on_linkonly_privacy", rows=3),
             SRVCommonDivField("invenio_tags", template="apps/invenio_tags_field.html"),
-            SRVCommonDivField("access"),
-            SRVCommonDivField(
-                "note_on_linkonly_privacy",
-                rows=1,
-            ),
             self.get_creators_field_layout(),
         ]
         if "language" in self.fields:
@@ -167,7 +166,8 @@ class CustomAppForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixi
                 template="apps/partials/srv_prepend_append_input_group.html",
                 attrs={"aria-label": "Custom URL subpath"},
             ),
-            active=True,
+            *self.get_environment_variables_layout(),
+            active=False,
         )
 
         accordion = BS5Accordion(
@@ -181,7 +181,7 @@ class CustomAppForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixi
 
         body = Div(accordion, css_class="card-body")
         body.always_open = True
-        self.helper.layout = Layout(body, self.footer)
+        self._set_app_form_layout(body)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -204,6 +204,8 @@ class CustomAppForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixi
     class Meta:
         model = CustomAppInstance
         fields = [
+            "environment_variables",
+            "environment_secret_imports",
             "name",
             "description",
             "volume",

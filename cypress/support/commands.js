@@ -172,6 +172,27 @@ Cypress.Commands.add('completeAppSubmissionFlow', () => {
   });
 });
 
+Cypress.Commands.add('selectAppVisibility', (visibility) => {
+  cy.get(`#id_access input[type="radio"][value="${visibility}"]`).check();
+});
+
+Cypress.Commands.add('submitAppForm', () => {
+  cy.get('#submit-id-submit')
+    .scrollIntoView()
+    .should('be.visible')
+    .click();
+});
+
+Cypress.Commands.add('getAppAdvancedField', (selector) => {
+  return cy.contains('button.accordion-button', 'Advanced settings')
+    .then(($button) => {
+      if ($button.attr('aria-expanded') !== 'true') {
+        cy.wrap($button).click();
+      }
+    })
+    .then(() => cy.get(selector));
+});
+
 
 Cypress.Commands.add('manageTestData', (options) => {
   const {
@@ -206,6 +227,13 @@ Cypress.Commands.add('populateTestUser', (userData) => {
 Cypress.Commands.add('populateTestSuperUser', (userData) => {
   cy.manageTestData({
     endpoint: 'populate-test-superuser',
+    data: { user_data: userData }
+  });
+});
+
+Cypress.Commands.add('populateTestPrivilegedUser', (userData) => {
+  cy.manageTestData({
+    endpoint: 'populate-test-privileged-user',
     data: { user_data: userData }
   });
 });
@@ -250,4 +278,12 @@ Cypress.Commands.add('populateTestApp', (userData, projectData, appData) => {
       app_data: appData
     }
   });
+});
+
+// Selects an option in a <select data-app-dropdown> through its custom dropdown (see static/js/app_select_dropdowns.js)
+Cypress.Commands.add('selectAppDropdown', { prevSubject: 'element' }, (subject, optionText) => {
+  const id = subject.attr('id')
+  cy.get(`#${id}_button`).should('be.visible').click()
+  cy.get(`#${id}_menu`).should('be.visible').contains('.dropdown-item', optionText).click()
+  return cy.wrap(subject)
 });

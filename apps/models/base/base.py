@@ -7,9 +7,17 @@ from django.core import serializers
 from django.db import models
 from django.db.models import Case, CharField, F, Q, Value, When
 
+from apps.environment_variables import (
+    ENVIRONMENT_APP_SLUGS,
+    environment_to_kubernetes,
+    validate_environment_secret_imports,
+    validate_environment_variables,
+)
+from apps.harbor import get_instance_deployment_image
 from apps.models.base.app_template import Apps
 from apps.models.base.k8s_user_app_status import K8sUserAppStatus
 from apps.models.base.subdomain import Subdomain
+from common.privileges import has_privileged_access
 from projects.models import Flavor, Project
 from studio.utils import get_logger
 
@@ -23,6 +31,7 @@ USER_ACTION_STATUS_CHOICES = [
     ("Deleting", "Deleting"),
     ("SystemDeleting", "SystemDeleting"),
     ("Redeploying", "Redeploying"),
+    ("Draft", "Draft"),
 ]
 
 
@@ -93,11 +102,12 @@ class AppInstanceManager(models.Manager):
                 q &= ~Q(atn_app_status="Deleted") | Q(deleted_on__gte=time_threshold)
 
         if hasattr(self.model, "access"):
-            q &= Q(owner=user) | Q(
-                access__in=(
-                    ["project", "public", "private", "link"] if user.is_superuser else ["project", "public", "link"]
-                )
-            )
+            visible_access = ["project", "public", "link"]
+            if user.is_superuser:
+                visible_access.append("private")
+            if user.is_staff or user.is_superuser:
+                visible_access.append("draft")
+            q &= Q(owner=user) | Q(access__in=visible_access)
         else:
             q &= Q(owner=user)
 
@@ -143,6 +153,10 @@ class AppInstanceManager(models.Manager):
         if not app.user_can_create:
             return False
 
+        # A limit of 0 makes the app unavailable.
+        if limit and has_privileged_access(user, project):
+            return True
+
         num_of_app_instances = (
             self.annotate_with_app_status()
             .filter(
@@ -171,6 +185,15 @@ class BaseAppInstance(models.Model):
     created_on = models.DateTimeField(auto_now_add=True)
     deleted_on = models.DateTimeField(null=True, blank=True)
     info = models.JSONField(blank=True, null=True)
+    environment_variables = models.JSONField(
+        default=dict,
+        blank=True,
+        validators=[validate_environment_variables],
+        help_text="Values appear in public Run Locally instructions. Import approved Secrets for credentials.",
+    )
+    environment_secret_imports = models.JSONField(
+        default=list, blank=True, validators=[validate_environment_secret_imports]
+    )
     # model_dependencies = models.ManyToManyField("models.Model", blank=True)
     name = models.CharField("Title", max_length=512, default="app_name")
     owner = models.ForeignKey(
@@ -226,10 +249,8 @@ class BaseAppInstance(models.Model):
 
         status = BaseAppInstance.convert_to_app_status(self.latest_user_action, k8s_user_app_status)
         if status.lower() == "unknown":
-            logger.warn(
-                f"Invalid input to convert_to_app_status for app {self}. No match for \
-                    {self.latest_user_action}, {k8s_user_app_status}"
-            )
+            logger.warn(f"Invalid input to convert_to_app_status for app {self}. No match for \
+                    {self.latest_user_action}, {k8s_user_app_status}")
         return status
 
     def get_status_group(self) -> str:
@@ -315,12 +336,19 @@ class BaseAppInstance(models.Model):
             studioSectionName=settings.GATEWAY_STUDIO_SECTION_NAME,
             sectionName=settings.GATEWAY_SECTION_NAME,
             port=settings.GATEWAY_PORT,
+            customDomain=self.subdomain.custom_domain if self.subdomain else None,
         )
+
+        if self.app.slug in ENVIRONMENT_APP_SLUGS:
+            k8s_values.update(environment_to_kubernetes(self.environment_variables, self.environment_secret_imports))
 
         return k8s_values
 
     def set_k8s_values(self):
         self.k8s_values = self.get_k8s_values()
+        appconfig = self.k8s_values.get("appconfig", {})
+        if appconfig.get("image"):
+            appconfig["image"] = get_instance_deployment_image(self, appconfig["image"])
 
     def serialize(self):
         return json.loads(serializers.serialize("json", [self]))[0]

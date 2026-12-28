@@ -39,7 +39,10 @@
         data-bs-target="#dockerInfoModal"
         data-app-name="{{ app_metadata.title }}"
         data-app-image="{{ app_otherdata.docker_image }}"
-        data-app-port="{{ app_otherdata.docker_port }}">
+        data-app-port="{{ app_otherdata.docker_port }}"
+        data-app-env-names="{{ app_otherdata.environment_names|join:',' }}"
+        data-app-env-config="{{ app_otherdata.environment_configuration }}"
+        data-app-env-unlisted="{{ app_otherdata.has_unlisted_environment_variables|yesno:'true,false' }}">
         <i class="bi bi-download"></i> Run Locally
         </a>
         {% endif %}
@@ -50,6 +53,14 @@
         href="{{ app_otherdata.app_url }}"
         target="_blank"
         class="btn btn-primary">Launch (new tab)</a>
+        {% if app_status_group is not None %}
+            <i data-bs-toggle="tooltip"
+            data-bs-placement="top"
+            data-bs-delay='{"show": 500, "hide": 0}'
+            title="{% if app_status_group == 'success' %}Running{% else %}Waiting{% endif %}"
+            style="color: {% if app_status_group == 'success' %}var(--serve-teal){% else %}orange{% endif %};"
+            class="bi bi-circle-fill align-items-center mt-1"></i>
+        {% endif %}
         {% endif %}
     </div>
 

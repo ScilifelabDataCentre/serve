@@ -37,7 +37,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 
-from api.services.loki import query_unique_ip_count
 from apps.constants import HandleUpdateStatusResponseCode
 from apps.helpers import get_select_options, handle_update_status_request
 from apps.models import AppCategories, Apps, BaseAppInstance, Subdomain
@@ -502,7 +501,7 @@ class AppInstanceList(
     filterset_fields = ["id", "name", "app__category"]
 
     def get_queryset(self):
-        return BaseAppInstance.objects.filter(~Q(state="Deleted"), project__pk=self.kwargs["project_pk"])
+        return BaseAppInstance.objects.get_app_instances_not_deleted().filter(project__pk=self.kwargs["project_pk"])
 
     def create(self, request, *args, **kwargs):
         project = Project.objects.get(id=self.kwargs["project_pk"])
@@ -970,10 +969,8 @@ def update_app_status(request: HttpRequest) -> HttpResponse:
             logger.error(f"API method called with invalid input: {err}, type: {type(err)}")
             return Response(f"Invalid input. {err}", 400)
 
-        logger.debug(
-            f"API method update_app_status input: release={release}, new_status={new_status}, \
-            event_ts={event_ts}, event_msg={event_msg}"
-        )
+        logger.debug(f"API method update_app_status input: release={release}, new_status={new_status}, \
+            event_ts={event_ts}, event_msg={event_msg}")
 
         try:
             result = handle_update_status_request(release, new_status, event_ts, event_msg)
@@ -1248,34 +1245,6 @@ def _append_status_msg(status_msg: str | None, new_msg: str) -> str:
         return new_msg
     else:
         return f"{status_msg} {new_msg}"
-
-
-@api_view(["GET"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def get_unique_ingress_ip_count(request, app_subdomain: str) -> JsonResponse:
-    """
-    Returns the count of unique IPs that accessed the app (by subdomain) in the last 29 days.
-    Only the app owner can access this endpoint.
-    """
-    if not app_subdomain:
-        return JsonResponse({"error": "Missing required parameter: app_subdomain"}, status=400)
-
-    try:
-        app_instance = BaseAppInstance.objects.get(subdomain__subdomain=app_subdomain)
-    except BaseAppInstance.DoesNotExist as e:
-        logger.error("Subdomain not found. %s", e)
-        return JsonResponse({"error": f"Subdomain not found. {e}"}, status=404)
-
-    if (request.user == app_instance.owner) or request.user.is_superuser:
-        try:
-            count = query_unique_ip_count(app_subdomain=app_subdomain)
-            return JsonResponse({"app_subdomain": app_subdomain, "unique_ip_count": count})
-        except Exception as e:
-            logger.error(f"Error retrieving unique IP count: {str(e)}")
-            return JsonResponse({"error": f"Error retrieving data: {str(e)}"}, status=500)
-    else:
-        return JsonResponse({"error": "You do not have permission to access this app's monitoring data."}, status=403)
 
 
 @api_view(["GET"])

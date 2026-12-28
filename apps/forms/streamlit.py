@@ -1,10 +1,11 @@
 from crispy_bootstrap5.bootstrap5 import BS5Accordion
 from crispy_forms.bootstrap import Accordion, AccordionGroup, PrependedText
-from crispy_forms.layout import HTML, Div, Layout
+from crispy_forms.layout import HTML, Div
 from django import forms
 from django.utils.safestring import mark_safe
 
 from apps.forms.base import AppBaseForm
+from apps.forms.environment_variables import EnvironmentVariablesMixin
 from apps.forms.field.common import SRVCommonDivField
 from apps.forms.field.widget import FlavorSelect
 from apps.forms.mixins import (
@@ -19,7 +20,9 @@ from projects.models import Flavor
 __all__ = ["StreamlitForm"]
 
 
-class StreamlitForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixin, CreatorsMixin, AppBaseForm):
+class StreamlitForm(
+    EnvironmentVariablesMixin, StorageMixin, ContainerImageMixin, KeywordTagsValidationMixin, CreatorsMixin, AppBaseForm
+):
     flavor = forms.ModelChoiceField(
         queryset=Flavor.objects.none(), required=False, empty_label=None, widget=FlavorSelect
     )
@@ -86,12 +89,8 @@ class StreamlitForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixi
         general_fields = [
             SRVCommonDivField("name", required=True),
             SRVCommonDivField("description", rows=4, required=True),
+            SRVCommonDivField("note_on_linkonly_privacy", rows=3),
             SRVCommonDivField("invenio_tags", template="apps/invenio_tags_field.html"),
-            SRVCommonDivField("access"),
-            SRVCommonDivField(
-                "note_on_linkonly_privacy",
-                rows=1,
-            ),
             self.get_creators_field_layout(),
         ]
 
@@ -148,9 +147,16 @@ class StreamlitForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixi
             active=True,
         )
 
+        advanced = AccordionGroup(
+            mark_safe("<h3>Advanced settings</h3>"),
+            *self.get_environment_variables_layout(),
+            active=False,
+        )
+
         accordion = BS5Accordion(
             configuration,
             general,
+            *([advanced] if self.can_edit_environment else []),
             always_open=True,
             css_class="form-accordion",
         )
@@ -158,7 +164,7 @@ class StreamlitForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixi
 
         body = Div(accordion, css_class="card-body")
         body.always_open = True
-        self.helper.layout = Layout(body, self.footer)
+        self._set_app_form_layout(body)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -181,6 +187,8 @@ class StreamlitForm(StorageMixin, ContainerImageMixin, KeywordTagsValidationMixi
     class Meta:
         model = StreamlitInstance
         fields = [
+            "environment_variables",
+            "environment_secret_imports",
             "name",
             "description",
             "volume",

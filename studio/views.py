@@ -21,9 +21,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.app_registry import APP_REGISTRY
+from apps.harbor import get_harbor_registry_host
 from apps.models import BaseAppInstance, Subdomain
 from common.models import UserProfile
 from common.tasks import send_email_task
+from doi_minting.clients.invenio_client import InvenioClient, InvenioClientError
 from models.models import Model
 from projects.models import Project
 from studio.auth_permission_cache import (
@@ -303,6 +305,38 @@ def __get_university_name(request: Response, code: str) -> str:
 def status_view(request: HttpRequest) -> HttpResponse:
     """Health check endpoint returning JSON status."""
     return JsonResponse({"status": "ok"})
+
+
+def status_invenio_view(request: HttpRequest) -> HttpResponse:
+    """Health check endpoint for the Invenio service returning JSON status."""
+    try:
+        client = InvenioClient(
+            base_url=settings.INVENIO_URL,
+            token=settings.INVENIO_API_TOKEN,
+            auth_scheme="Bearer",
+        )
+        ok = client.ping()
+    except InvenioClientError as exc:
+        return JsonResponse({"status": "error", "detail": str(exc)}, status=503)
+
+    if ok:
+        return JsonResponse({"status": "ok"})
+    return JsonResponse({"status": "unavailable"}, status=503)
+
+
+def status_harbor_view(request: HttpRequest) -> HttpResponse:
+    """Health check endpoint for the Harbor service returning JSON status."""
+    host = get_harbor_registry_host()
+    if not host:
+        return JsonResponse({"status": "disabled"})
+    try:
+        response = requests.get(f"https://{host}/api/v2.0/ping", timeout=5, allow_redirects=False)
+    except requests.RequestException as exc:
+        return JsonResponse({"status": "error", "detail": str(exc)}, status=503)
+
+    if response.status_code == 200:
+        return JsonResponse({"status": "ok"})
+    return JsonResponse({"status": "unavailable"}, status=503)
 
 
 def liveness_view(request: HttpRequest) -> HttpResponse:

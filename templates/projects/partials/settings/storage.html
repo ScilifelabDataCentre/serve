@@ -7,6 +7,7 @@
     <h4 class="card-title mb-0">Storage settings</h4>
     <p class="mb-0">
       Configure and manage the storage volumes associated with this project. Use the tabs below to navigate between different volumes and adjust their settings as needed.
+      <a href="https://serve.scilifelab.se/docs/files/" target="_blank" rel="noopener">See the documentation on file management</a>.
       {{ errors }}
     </p>
   </div>
@@ -32,16 +33,18 @@
     </ul>
   </div>
 
-  <form action="{% url 'projects:update_storage_settings' project.slug %}" method="post">
-    {% csrf_token %}
-    <div class="card-body">
-      <div class="tab-content" id="volumeTabsContent">
-        {% for volume, mount_path_to_app in volume__mountpath__to_app.items %}
-          {% include "projects/partials/settings/settings_volume_view.html" with project=project volume=volume mount_path_to_app=mount_path_to_app active=forloop.first %}
-        {% endfor %}
-      </div>
+  <div class="card-body">
+    <div class="tab-content" id="volumeTabsContent">
+      {% for volume, mount_path_to_app in volume__mountpath__to_app.items %}
+        {% include "projects/partials/settings/settings_volume_view.html" with project=project volume=volume mount_path_to_app=mount_path_to_app active=forloop.first %}
+      {% endfor %}
     </div>
+  </div>
 
+  <form id="storage-settings-form"
+        action="{% url 'projects:update_storage_settings' project.slug %}"
+        method="post">
+    {% csrf_token %}
     <div class="card-footer d-flex justify-content-end">
       <button type="submit" class="btn btn-square btn-primary">Save</button>
     </div>

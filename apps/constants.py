@@ -16,6 +16,16 @@ class AppActionOrigin(StrEnum):
     SYSTEM = "SYSTEM"
 
 
+DRAFT_VISIBILITY_INFO_KEY = "draft_visibility"
+APP_METADATA_EXCLUDED_FIELDS = (
+    "_state",
+    "environment_variables",
+    "environment_secret_imports",
+    "k8s_values",
+    "k8s_values_override",
+)
+
+
 HELP_MESSAGE_MAP = {
     "name": "The app title is visible in the app catalogue if the app is public",
     "description": "The app description is visible in the app catalogue if the app is public.",
@@ -24,10 +34,11 @@ HELP_MESSAGE_MAP = {
     "(MeSH, EuroSciVoc, GEMET). These will enhance discoverability of your app.",
     "subdomain": "Valid subdomain names have minimum length of 3 characters and may contain lower case letters a-z "
     "and numbers 0-9 and a hyphen '-'. The hyphen should not be at the start or end of the subdomain.",
-    "access": "Public apps will be displayed on the app catalogue and can be accessed by anyone that has the link to "
-    "them. Project apps can only be accessed by project members. Private apps are only accessible by users that "
-    "create the apps. Link apps are only accessible to those who have a direct link, they are not "
-    "displayed in the public catalogue.",
+    "access": "Public apps will be included in the public app catalogue and can be accessed by anyone that has "
+    "the link to them. Link apps are only accessible to those who have a direct link, they are not "
+    "listed in the public catalogue. "
+    "Project apps can only be accessed by project members. Private apps are only accessible by the user that "
+    "created the app. Draft option will only save the content of the form, not launch your application. ",
     "source_code_url": "This URL is listed in the app catalogue if your app is public.",
     "flavor": "Hardware allocation for your app. Only one option is available by default. If your app requires more "
     "hardware resources, get in touch with us (serve@scilifelab.se) with a request.",
@@ -41,6 +52,11 @@ HELP_MESSAGE_MAP = {
     "track of apps available through SciLifeLab Serve.",
     "environment": "Select the environment that you want to use for your app. The environment is a Docker image that "
     "contains the software and dependencies needed to run your app.",
+    "environment_variables": "Environment settings set here are available to the application. "
+    "Configuration values also appear in public DOI records and Run Locally instructions. "
+    "To add a secret reference, get in touch with the team (serve@scilifelab.se). "
+    "Please keep in mind that we discourage use of environmental variables unless it is absolutely necessary "
+    "for your application",
     "mount_path": "Specify the path inside your Docker container that you want to persist; for example, the directory "
     "where you plan to store or load data. If you followed our guide to build the Docker container, "
     "please include the username you specified in the Dockerfile as part of the path.",

@@ -711,7 +711,7 @@
                 const cv = normalizeText(cardValue);
                 const sv = normalizeText(selectedValue);
                 if (column === 'card-keyword' || column === 'card-institution-search' || column === 'card-department-search') {
-                    const parts = cv.split(',').map(p => p.trim());
+                    const parts = cv.split(' | ').map(p => p.trim());
                     return parts.includes(sv);
                 }
                 return cv === sv;

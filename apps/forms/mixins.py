@@ -1,3 +1,4 @@
+import copy
 import re
 
 import requests
@@ -8,7 +9,8 @@ from django.core.exceptions import ValidationError
 from django.utils.safestring import mark_safe
 
 from apps.forms.field.common import SRVCommonDivField
-from apps.helpers import validate_docker_image, validate_ghcr_image
+from apps.harbor import is_harbor_image
+from apps.helpers import choose_image
 from apps.models import VolumeInstance
 from projects.models import PersistentVolumeMountPath
 
@@ -28,13 +30,12 @@ class ContainerImageMixin:
         ),
     )
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._setup_container_image_field()
-
     def _setup_container_image_field(self):
         """Setup the container image field in the form."""
-        self.fields["image"] = self.image
+        # Assigning self.image directly would let any per-instance mutation of
+        # self.fields["image"] leak into every
+        # other form of every app type using this mixin.
+        self.fields["image"] = copy.deepcopy(self.image)
         # Pre-normalize initial so unchanged edits don't show as changed.
         if self.instance and getattr(self.instance, "image", None):
             normalized = self._normalize_image_registry(self.instance.image)
@@ -53,6 +54,29 @@ class ContainerImageMixin:
             css_class="mb-3",
         )
 
+    def _can_use_any_registry(self):
+        """Only superuser and staff can use any registry."""
+        request = getattr(self, "request", None)
+        user = getattr(request, "user", None)
+        return bool(user and user.is_authenticated and (user.is_superuser or user.is_staff))
+
+    def _validate_registry_allowed(self, image: str) -> bool:
+        """Verifies image registry. Superuser and staff are allowed to use any registry"""
+        if self._can_use_any_registry():
+            return True
+        if is_harbor_image(image):
+            return True
+        registry = self._get_registry(image)
+        # Allowed registry can be added with env
+        allowed = settings.ALLOWED_IMAGE_REGISTRIES
+        if registry not in allowed:
+            self.add_error(
+                "image",
+                f"Images from '{registry}' are not allowed. Allowed registries: {', '.join(allowed)}",
+            )
+            return False
+        return True
+
     @staticmethod
     def _normalize_image_registry(image: str) -> str:
         """Prepend ``docker.io/`` when the image has no explicit registry."""
@@ -65,12 +89,18 @@ class ContainerImageMixin:
             return image
         return f"docker.io/{image}"
 
+    @staticmethod
+    def _get_registry(image: str) -> str:
+        """Extracts registry str from image str"""
+        return image.split("/")[0].lower()
+
     def clean_image(self):
         """Validate the container image input."""
         image = self.cleaned_data.get("image", "").strip()
 
         if not image:
-            self.add_error("image", "Container image field cannot be empty.")
+            if not getattr(self, "_is_draft_access", False):
+                self.add_error("image", "Container image field cannot be empty.")
             return image
 
         image = self._normalize_image_registry(image)
@@ -84,20 +114,26 @@ class ContainerImageMixin:
             )
             return image
 
-        if "ghcr.io" in image:
-            try:
-                validate_ghcr_image(image)
-            except ValidationError as e:
-                self.add_error("image", f"Error validating GHCR image: {str(e)}")
-                return image
+        # Validate draft images when they are published.
+        if getattr(self, "_is_draft_access", False):
+            return image
 
-        if "docker.io" in image:
-            try:
-                validate_docker_image(image)
-            except ValidationError as e:
-                self.add_error("image", f"Error validating Docker image: {str(e)}")
-                return image
+        # Skip the registry check only for an unchanged image on a non-draft app.
+        instance = getattr(self, "instance", None)
+        image_unchanged = bool(
+            instance
+            and instance.pk
+            and instance.image
+            and instance.latest_user_action != "Draft"
+            and image == self._normalize_image_registry(instance.image)
+        )
+        if not image_unchanged and not self._validate_registry_allowed(image):
+            return image
 
+        try:
+            self.deployment_image = choose_image(image)
+        except ValidationError as e:
+            self.add_error("image", e)
         return image
 
 
@@ -107,6 +143,11 @@ class StorageMixin:
     )
 
     def _set_up_mount_path_field(self):
+        field = self.fields["mount_path"]
+        # only display the paths in the dropdown because we have a single volume per project at the moment,
+        # makes for more readable options
+        field.label_from_instance = lambda obj: obj.mount_path
+        field.widget.attrs["data-app-dropdown"] = "true"
         mount_paths_queryset = (
             PersistentVolumeMountPath.objects.filter(volume__project__pk=self.project.pk).exclude(
                 volume__latest_user_action__in=["Deleting", "SystemDeleting"]
@@ -363,10 +404,9 @@ class CreatorsMixin:
 
         return Div(
             "creators",
-            HTML(
-                """
+            HTML("""
                 <label class="form-label fw-bold">Creators
-                    <span class="bi bi-question-circle text-muted ms-2"
+                    <span class="bi bi-question-circle text-muted"
                           data-bs-toggle="tooltip"
                           data-bs-original-title="List one or more creators of the application."></span>
                 </label>
@@ -385,8 +425,7 @@ class CreatorsMixin:
                 </div>
 
                 <script src="https://code.jquery.com/ui/1.13.2/jquery-ui.min.js"></script>
-                """
-            ),
+                """),
             css_class="mb-3",
         )
 

@@ -1,23 +1,28 @@
 import json
 import re
 import subprocess
+from datetime import date, timedelta
 from typing import Any
 
 import yaml
 from celery import shared_task
 from django.apps import apps
 from django.conf import settings
-from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection, transaction
+from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from api.services.loki import query_unique_ip_count
+from api.services.matomo import fetch_daily_app_stats
 from apps.app_registry import APP_REGISTRY
 from apps.background_tasks.utils import select_latest_task_records
 from apps.constants import AppActionOrigin
+from apps.environment_variables import (
+    ENVIRONMENT_APP_SLUGS,
+    validate_project_environment,
+)
 from apps.gpu import instance_holds_gpu
 from apps.helpers import (
     generate_helm_install_command,
@@ -28,7 +33,12 @@ from common.tasks import send_email_task
 from studio.celery import app
 from studio.utils import get_logger
 
-from .models import BaseAppInstance, FilemanagerInstance, K8sUserAppStatus
+from .models import (
+    AppDailyStats,
+    BaseAppInstance,
+    FilemanagerInstance,
+    K8sUserAppStatus,
+)
 
 logger = get_logger(__name__)
 
@@ -91,6 +101,14 @@ def _build_background_task_error_result(
         result["error"]["ui_error"] = ui_error
 
     return result
+
+
+def should_retry_deploy(app_slug: str | None, retries: int, max_retries: int) -> bool:
+    """Whether a failed deploy of this app type is worth retrying."""
+    if app_slug in POD_LESS_APP_SLUGS:
+        return False
+
+    return retries < max_retries
 
 
 def _retry_countdown(current_retries: int) -> int:
@@ -189,10 +207,8 @@ def clean_up_apps_in_database():
     """
 
     apps_clean_up_threshold_days = 425
-    logger.info(
-        f"Running task clean_up_apps_in_database to remove all apps that have been deleted more than \
-                {apps_clean_up_threshold_days} days ago."
-    )
+    logger.info(f"Running task clean_up_apps_in_database to remove all apps that have been deleted more than \
+                {apps_clean_up_threshold_days} days ago.")
 
     for orm_model in APP_REGISTRY.iter_orm_models():
         apps_to_be_cleaned_up = orm_model.objects.filter(
@@ -488,6 +504,13 @@ def deploy_resource(self, serialized_instance, force_redeploy: bool = False):
         )
         return
 
+    if instance.app.slug in ENVIRONMENT_APP_SLUGS:
+        validate_project_environment(
+            instance.environment_variables,
+            instance.project_id,
+            is_shiny=instance.app.slug in {"shinyapp", "shinyproxyapp"},
+            secret_imports=instance.environment_secret_imports,
+        )
     values = get_merged_k8s_values(instance, ensure_up_to_date=True)
     release = values["subdomain"]
     chart: str = instance.chart
@@ -578,7 +601,7 @@ def deploy_resource(self, serialized_instance, force_redeploy: bool = False):
             release,
             error,
         )
-        if retries < self.max_retries:
+        if should_retry_deploy(instance.app.slug, retries, self.max_retries):
             countdown = _retry_countdown(retries)
             logger.info(
                 "deploy_resource.helm_install_retry task_id=%s instance_id=%s retry=%s/%s countdown=%ss",
@@ -589,6 +612,14 @@ def deploy_resource(self, serialized_instance, force_redeploy: bool = False):
                 countdown,
             )
             raise self.retry(exc=RuntimeError(error or "Helm install failed"), countdown=countdown)
+
+        if instance.app.slug in POD_LESS_APP_SLUGS:
+            logger.info(
+                "deploy_resource.helm_install_not_retried task_id=%s instance_id=%s app_slug=%s",
+                task_id,
+                instance.pk,
+                instance.app.slug,
+            )
 
     logger.info(
         "deploy_resource.helm_install_done task_id=%s instance_id=%s success=%s release=%s",
@@ -635,7 +666,7 @@ def deploy_resource(self, serialized_instance, force_redeploy: bool = False):
     if force_redeploy:
         helm_info["restart"] = {"stdout": restart_output, "stderr": restart_error}
 
-    instance.info = dict(helm=helm_info)
+    instance.info = {**(instance.info or {}), "helm": helm_info}
     # instance.app_status.status = "Created" if success else "Failed"
 
     # Only update the info field to avoid overriding other modified fields elsewhere
@@ -723,9 +754,13 @@ def delete_resource(serialized_instance, initiated_by_str: str, release_subdomai
         # Note: This can occur if for example the deployment has already been deleted.
         logger.info(f"Failed to delete resource type {instance.app.slug}, {values['subdomain']}, error={error}")
 
-    helm_info = {"success": success, "info": {"stdout": output, "stderr": error}}
+    helm_info = {
+        "success": success,
+        "info": {"stdout": output, "stderr": error},
+        "deleted_at": timezone.now().isoformat(),
+    }
 
-    instance.info = dict(helm=helm_info)
+    instance.info = {**(instance.info or {}), "helm": helm_info}
 
     # Note: when we save the app instance object here, we should not overwrite properties
     # with old values, therefore we carefully restrict the updated fields.
@@ -912,17 +947,24 @@ def verify_app_running(instance_pk: int):
 def reconcile_app_statuses():
     """
     Task to reconcile app statuses.
+
+    Covers recent deploys, and deployed apps of any age stuck on a recoverable status
+    (e.g. after a node restart, when the event listener missed the Running event).
     """
     if not getattr(settings, "POD_STATUS_AGGREGATION_ENABLED", True):
         logger.debug("reconcile_app_statuses.disabled")
         return
 
+    recent_deploys = Q(
+        latest_user_action__in=["Creating", "Changing", "Redeploying"],
+        updated_on__gte=timezone.now() - RECONCILE_MAX_AGE,
+    )
+    stuck_deployed_apps = Q(k8s_user_app_status__status__in=["Pending", "ContainerCreating", "PodInitializing"]) & ~Q(
+        latest_user_action__in=["Draft", "Deleting", "SystemDeleting"]
+    )
+
     instances = list(
-        BaseAppInstance.objects.filter(
-            latest_user_action__in=["Creating", "Changing", "Redeploying"],
-            subdomain__isnull=False,
-            updated_on__gte=timezone.now() - RECONCILE_MAX_AGE,
-        )
+        BaseAppInstance.objects.filter(recent_deploys | stuck_deployed_apps, subdomain__isnull=False)
         .exclude(k8s_user_app_status__status="Running")
         .exclude(app__slug__in=POD_LESS_APP_SLUGS)
         .select_related("subdomain", "k8s_user_app_status")
@@ -932,52 +974,57 @@ def reconcile_app_statuses():
         _mark_running_if_ready(instance, source="reconcile_app_statuses")
 
 
-@app.task
-def update_cached_app_ip_counts():
-    """Update cached IP counts of every app subdomain."""
+def get_public_app_subdomains() -> list[str]:
+    """Subdomains of the apps that are public and not being deleted, the same apps as on the public apps page."""
+    subdomains = set()
+    # The access field is defined on each app type, not on BaseAppInstance
+    for model in APP_REGISTRY.iter_orm_models():
+        if hasattr(model, "access"):
+            subdomains.update(
+                model.objects.filter(access="public", subdomain__isnull=False)
+                .exclude(latest_user_action__in=["Deleting", "SystemDeleting"])
+                .values_list("subdomain__subdomain", flat=True)
+            )
+    return sorted(subdomains)
 
-    logger.info("Starting IP count update task")
 
-    apps = BaseAppInstance.objects.filter(subdomain__isnull=False).select_related("subdomain")
+def store_app_daily_stats(day: date, subdomains: list[str] | None = None) -> None:
+    """
+    Fetch the Matomo stats of each app subdomain for one day and store them.
 
-    for serve_app in apps:
+    Storing a day again replaces its row, so this can be rerun for a past day to fill or correct it.
+    An app whose stats cannot be fetched or stored is skipped and keeps the row it had.
+
+    Args:
+        day: The day.
+        subdomains: The app subdomains. Default: the subdomains of the public apps.
+    """
+    if not (settings.MATOMO_URL and settings.MATOMO_SITE_ID and settings.MATOMO_TOKEN):
+        logger.warning("Matomo is not configured, so app stats are not fetched.")
+        return
+
+    if subdomains is None:
+        subdomains = get_public_app_subdomains()
+
+    for subdomain in subdomains:
         try:
-            subdomain = serve_app.subdomain.subdomain
-            count = query_unique_ip_count(app_subdomain=subdomain)
-            cache.set(f"ip_{subdomain}", count, None)  # Cache indefinitely
+            stats = fetch_daily_app_stats(subdomain, day)
+            if stats:
+                # Invalid data, such as negative numbers, is refused by the database, so nothing is written
+                AppDailyStats.objects.update_or_create(subdomain=subdomain, date=day, defaults=stats)
+            else:
+                # A day without visits has no row
+                AppDailyStats.objects.filter(subdomain=subdomain, date=day).delete()
         except Exception as e:
-            logger.warning(f"Failed to update {subdomain}: {e}")
+            logger.warning(f"Failed to store Matomo stats of {subdomain} on {day}: {e}")
 
-    logger.info(f"Updated cached IP counts for {apps.count()} apps.")
+    logger.info(f"Finished storing Matomo stats on {day} for {len(subdomains)} app subdomains.")
 
 
 @app.task
-def update_monthly_app_ip_counts():
-    """Update monthly cached IP counts of every app subdomain."""
-
-    logger.info("Starting monthly IP count update task")
-
-    apps = BaseAppInstance.objects.filter(subdomain__isnull=False).select_related("subdomain")
-
-    # Get current year and month for the cache key
-    current_date = timezone.now()
-    year_month = current_date.strftime("%Y%m")
-
-    for serve_app in apps:
-        try:
-            subdomain = serve_app.subdomain.subdomain
-            # Query IP count for the current month
-            count = query_unique_ip_count(app_subdomain=subdomain)
-
-            # Store monthly count with year-month in the key
-            cache_key = f"monthly_ip_{subdomain}_{year_month}"
-            cache.set(cache_key, count, None)  # Cache indefinitely
-
-            logger.debug(f"Updated monthly IP count for {subdomain}: {count}")
-        except Exception as e:
-            logger.warning(f"Failed to update monthly count for {subdomain}: {e}")
-
-    logger.info(f"Updated monthly cached IP counts for {apps.count()} apps for {year_month}.")
+def update_app_daily_stats():
+    """Store yesterday's Matomo stats of every public app that had visits."""
+    store_app_daily_stats(timezone.localdate() - timedelta(days=1))
 
 
 @app.task
@@ -1254,6 +1301,8 @@ def run_background_tasks(
     task_kwargs_by_task_name: dict[str, dict[str, Any]] | None = None,
     progress_started_at: str | None = None,
     skip_deploy: bool = False,
+    task_names: list[str] | None = None,
+    preserve_latest_user_action_on_failure: bool = False,
 ):
     """
     Orchestrates background tasks before deployment.
@@ -1269,6 +1318,8 @@ def run_background_tasks(
         progress_started_at: ISO timestamp captured when the form was submitted. Used to scope
             the progress page without persisting a BackgroundTask run id.
         skip_deploy: When True, run the background-task workflow but do not enqueue Helm deployment.
+        task_names: When provided, run only the named tasks that apply to this app type.
+        preserve_latest_user_action_on_failure: Record task failures without replacing the app's current action.
 
     Returns:
         Dict with success status and task results
@@ -1283,8 +1334,20 @@ def run_background_tasks(
 
     task_kwargs_by_task_name = task_kwargs_by_task_name or {}
 
+    # Ensure draft saves only run metadata provisioning.
+    if skip_deploy and instance.latest_user_action == "Draft":
+        task_names = ["doi_provisioning"]
+        preserve_latest_user_action_on_failure = True
+
     # Get tasks grouped by execution order
     tasks_by_order = TASK_REGISTRY.get_tasks_by_order(app_slug)
+    if task_names is not None:
+        selected_task_names = set(task_names)
+        tasks_by_order = {
+            order: [task_class for task_class in task_classes if task_class.task_name in selected_task_names]
+            for order, task_classes in tasks_by_order.items()
+        }
+        tasks_by_order = {order: task_classes for order, task_classes in tasks_by_order.items() if task_classes}
 
     if not tasks_by_order:
         logger.info(f"No background tasks registered for app type {app_slug}")
@@ -1356,8 +1419,16 @@ def run_background_tasks(
             )
             task_chain.append(parallel_tasks)
 
-    # Add deployment as the final step in the chain, unless skip_deploy is True
-    task_chain.append(check_tasks_and_deploy.s(instance.id, serialized_instance, progress_started_at, skip_deploy))
+    # Finish by either starting deployment or recording that deployment was skipped.
+    task_chain.append(
+        check_tasks_and_deploy.s(
+            instance.id,
+            serialized_instance,
+            progress_started_at,
+            skip_deploy,
+            preserve_latest_user_action_on_failure,
+        )
+    )
 
     # Execute the chain
     workflow = chain(*task_chain)
@@ -1376,6 +1447,7 @@ def check_tasks_and_deploy(
     serialized_instance,
     progress_started_at: str | None = None,
     skip_deploy=False,
+    preserve_latest_user_action_on_failure=False,
 ):
     """
     Check if all critical tasks succeeded, then deploy if appropriate.
@@ -1427,10 +1499,10 @@ def check_tasks_and_deploy(
         error_msg = f"Critical background tasks failed: {', '.join(failed_names)}. Deployment blocked."
         logger.error(error_msg)
 
-        # Update app instance status
-        instance = deserialize(serialized_instance)
-        instance.latest_user_action = "Failed"
-        instance.save(update_fields=["latest_user_action"])
+        if not preserve_latest_user_action_on_failure:
+            instance = deserialize(serialized_instance)
+            instance.latest_user_action = "Failed"
+            instance.save(update_fields=["latest_user_action"])
 
         return {
             "success": False,

@@ -10,6 +10,7 @@ from django.test import TestCase
 from apps.forms import CustomAppForm
 from apps.forms.dash import DashForm
 from apps.forms.depictio import DepictioForm
+from apps.forms.filemanager import FilemanagerForm
 from apps.forms.gradio import GradioForm
 from apps.forms.shiny import ShinyForm
 from apps.forms.streamlit import StreamlitForm
@@ -36,6 +37,13 @@ User = get_user_model()
 test_user = {"username": "foo1", "email": "foo@test.com", "password": "bar"}
 
 
+@pytest.fixture(autouse=True)
+def mock_choose_image():
+    """Image registry checks hit the network; they are not what these helper tests verify."""
+    with patch("apps.forms.mixins.choose_image", side_effect=lambda image: image) as mock_choose_image:
+        yield mock_choose_image
+
+
 class BaseAppFormTest(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(test_user["username"], test_user["email"], test_user["password"])
@@ -51,6 +59,24 @@ class BaseAppFormTest(TestCase):
             k8s_user_app_status=K8sUserAppStatus.objects.create(),
         )
         self.flavor = Flavor.objects.create(name="flavor", project=self.project)
+
+
+class FilemanagerFormTest(BaseAppFormTest):
+    def test_hidden_access_defaults_to_project(self):
+        form = FilemanagerForm(project_pk=self.project.pk)
+
+        self.assertEqual(form["access"].value(), "project")
+
+        bound_form = FilemanagerForm(
+            {
+                "name": form["name"].value(),
+                "access": form["access"].value(),
+                "flavor": form["flavor"].value(),
+                "volume": form["volume"].value(),
+            },
+            project_pk=self.project.pk,
+        )
+        self.assertTrue(bound_form.is_valid(), bound_form.errors)
 
 
 class CustomAppFormTest(BaseAppFormTest):
@@ -71,7 +97,7 @@ class CustomAppFormTest(BaseAppFormTest):
             "source_code_url": "http://example.com",
             "note_on_linkonly_privacy": None,
             "port": 8000,
-            "image": "mock.io/scilifelabdatacentre/image:tag",
+            "image": "docker.io/scilifelabdatacentre/image:tag",
             "default_url_subpath": "valid-default_url_subpath/",
             # These tags are found in the vocabulary service pickled data.
             "invenio_tags": "Antibodies|Chemistry|Cats",

@@ -9,22 +9,34 @@ import waffle
 import yaml
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 from django.db.models.query import QuerySet
-from django.forms.models import model_to_dict
+from django.forms.models import construct_instance, model_to_dict
 from django.utils import timezone
 from prometheus_client.parser import text_string_to_metric_families
 
 from apps.constants import (
+    APP_METADATA_EXCLUDED_FIELDS,
+    DRAFT_VISIBILITY_INFO_KEY,
     UNIVERSITY_NAMES,
     AppActionOrigin,
     HandleUpdateStatusResponseCode,
 )
+from apps.environment_variables import validate_environment_overrides
+from apps.harbor import (
+    get_deployment_image,
+    is_harbor_image,
+    remember_deployment_image,
+    reset_image_resolution,
+    validate_harbor_image,
+)
 from apps.validators.container_images import (
+    RegistryHost,
     get_authenticator_for_registry,
     get_image_architectures,
+    parse_image_reference,
+    validate_public_image,
 )
 from common.models import UserProfile
 from projects.models import Project
@@ -100,6 +112,11 @@ def get_select_options(project_pk, selected_option=""):
     return select_options
 
 
+def can_access_draft_instance(instance, user):
+    """Return whether a draft is visible to this user."""
+    return instance.latest_user_action != "Draft" or instance.owner_id == user.pk or user.is_staff or user.is_superuser
+
+
 def can_access_app_instance(instance, user, project):
     """Checks if a user has access to an app instance
 
@@ -111,6 +128,9 @@ def can_access_app_instance(instance, user, project):
     Returns:
         Boolean: returns False if user lack permission to provided app instance
     """
+    if instance.latest_user_action == "Draft":
+        return can_access_draft_instance(instance, user)
+
     authorized = False
 
     if instance.access in ("public", "link"):
@@ -226,10 +246,8 @@ def handle_update_status_request(
             else:
                 k8s_user_app_status = instance.k8s_user_app_status
 
-            logger.debug(
-                f"K8sUserAppStatus object was created or updated with status {k8s_user_app_status.status}, \
-                    ts={k8s_user_app_status.time}, {k8s_user_app_status.info}"
-            )
+            logger.debug(f"K8sUserAppStatus object was created or updated with status {k8s_user_app_status.status}, \
+                    ts={k8s_user_app_status.time}, {k8s_user_app_status.info}")
 
             # Now determine whether to update the state and status
 
@@ -373,6 +391,27 @@ def _is_depictio_access_chart_noop(old_access, new_access):
     return _DEPICTIO_ACCESS_GROUPS.get(old_access) == _DEPICTIO_ACCESS_GROUPS.get(new_access)
 
 
+def _bind_reusable_filemanager_instance(form, project) -> Optional[BaseAppInstance]:
+    """Bind the form to a deleted file manager of the project, if any, and return it."""
+    reusable = form._meta.model.objects.get_reusable_instance(project)
+    if reusable is None:
+        return None
+
+    logger.info(
+        "create_instance_from_form.reusing_filemanager instance_id=%s project_id=%s deleted_on=%s",
+        reusable.pk,
+        project.pk,
+        reusable.deleted_on,
+    )
+
+    construct_instance(form, reusable, fields=form._meta.fields, exclude=form._meta.exclude)
+    # Restart the 24h lifetime.
+    reusable.created_on = timezone.now()
+    reusable.deleted_on = None
+    form.instance = reusable
+    return reusable
+
+
 @transaction.atomic
 def create_instance_from_form(
     form,
@@ -405,16 +444,35 @@ def create_instance_from_form(
     new_app = app_id is None
     requested_app_slug = app_slug
     run_background_tasks_only = False
+    is_draft_access = form.cleaned_data.get("access") == "draft"
+    # `latest_user_action` isn't a form field, so at this point form.instance still carries
+    # whatever was stored in the DB - i.e. whether this instance was previously only a draft
+    # and has therefore never actually been deployed.
+    was_draft = not new_app and getattr(form.instance, "latest_user_action", None) == "Draft"
 
     logger.info(
-        "create_instance_from_form.start app_id=%s new_app=%s app_slug=%s project_id=%s",
+        "create_instance_from_form.start app_id=%s new_app=%s app_slug=%s project_id=%s is_draft_access=%s",
         app_id,
         new_app,
         app_slug,
         project.pk,
+        is_draft_access,
     )
 
     if new_app:
+        do_deploy = not is_draft_access
+        user_action = "Draft" if is_draft_access else "Creating"
+        if is_draft_access:
+            run_background_tasks_only = True
+    elif was_draft and is_draft_access:
+        # Still a draft: persist the changes and refresh its Invenio draft record,
+        # without touching Kubernetes.
+        do_deploy = False
+        user_action = "Draft"
+        run_background_tasks_only = True
+    elif was_draft and not is_draft_access:
+        # Access mode was changed away from Draft: this instance has never been deployed, so
+        # this is effectively its first real creation, regardless of which other fields changed.
         do_deploy = True
         user_action = "Creating"
     else:
@@ -449,6 +507,8 @@ def create_instance_from_form(
                 "shiny_site_dir",
                 "mount_path",
                 "default_url_subpath",
+                "environment_variables",
+                "environment_secret_imports",
             ]
             logger.debug(f"An existing app has changed. The changed form fields: {form.changed_data}")
 
@@ -473,6 +533,14 @@ def create_instance_from_form(
                     break
 
     subdomain_name, is_created_by_user = get_subdomain_name(form)
+
+    # Reuse a deleted file manager and its subdomain instead of creating a new one.
+    if new_app and app_slug == "filemanager":
+        reused_instance = _bind_reusable_filemanager_instance(form, project)
+        if reused_instance is not None and reused_instance.subdomain is not None:
+            subdomain_name = reused_instance.subdomain.subdomain
+            is_created_by_user = reused_instance.subdomain.is_created_by_user
+
     logger.info(
         "create_instance_from_form.subdomain_selected app_id=%s subdomain=%s is_created_by_user=%s",
         app_id,
@@ -488,6 +556,40 @@ def create_instance_from_form(
         original_instance = APP_REGISTRY.get_orm_model(app_slug).objects.get(pk=app_id)
 
     instance = form.save(commit=False)
+
+    if is_draft_access:
+        info = dict(instance.info) if isinstance(instance.info, dict) else {}
+        draft_visibility = getattr(form, "draft_visibility", None)
+        if draft_visibility:
+            info[DRAFT_VISIBILITY_INFO_KEY] = draft_visibility
+        else:
+            info.pop(DRAFT_VISIBILITY_INFO_KEY, None)
+        instance.info = info or None
+        instance.access = "draft"
+    elif was_draft and isinstance(instance.info, dict):
+        info = dict(instance.info)
+        info.pop(DRAFT_VISIBILITY_INFO_KEY, None)
+        instance.info = info or None
+
+    instance_owner = None
+    if is_draft_access:
+        if new_app:
+            request_user = getattr(getattr(form, "request", None), "user", None)
+            if request_user is not None and request_user.is_authenticated:
+                instance_owner = request_user
+        elif instance.owner_id:
+            instance_owner = instance.owner
+
+    if is_draft_access:
+        # Relaxing required fields for a draft can leave a normally-required field empty.
+        for model_field in instance._meta.fields:
+            if not model_field.has_default():
+                continue
+            default = model_field.get_default()
+            if default in (None, ""):
+                continue
+            if getattr(instance, model_field.attname, None) in (None, ""):
+                setattr(instance, model_field.attname, default)
 
     # Retrieve or create the subdomain. Look up on the unique field only, so an existing
     # row with a different project or is_created_by_user is reused, not inserted again.
@@ -531,7 +633,7 @@ def create_instance_from_form(
     else:
         instance.made_public_on = None
 
-    setup_instance(instance, subdomain, app, project, user_action)
+    setup_instance(instance, subdomain, app, project, user_action, owner=instance_owner)
 
     # Depictio public <-> link and private <-> project produce identical
     # rendered manifests, so handle this case.
@@ -551,10 +653,11 @@ def create_instance_from_form(
         do_deploy = False
         run_background_tasks_only = True
 
-    # Re-check GPU capacity under lock before saving.
-    from apps.gpu import ensure_gpu_capacity
+    # Not relevant for drafts since they don't deploy.
+    if user_action != "Draft":
+        from apps.gpu import ensure_gpu_capacity
 
-    ensure_gpu_capacity(instance)
+        ensure_gpu_capacity(instance)
 
     instance_id = save_instance_and_related_data(instance, form)
     if do_deploy:
@@ -597,6 +700,8 @@ def create_instance_from_form(
             form,
             app_slug,
             progress_started_at=progress_started_at,
+            task_names=["doi_provisioning"] if is_draft_access else None,
+            preserve_latest_user_action_on_failure=is_draft_access,
         )
         logger.info("create_instance_from_form.background_tasks_only app_id=%s instance_id=%s", app_id, instance_id)
     else:
@@ -616,6 +721,8 @@ def _run_background_tasks_and_doi_only(
     app_slug,
     skip_deploy=True,
     progress_started_at: str | None = None,
+    task_names: list[str] | None = None,
+    preserve_latest_user_action_on_failure: bool = False,
 ):
     """Run background tasks (including DOI minting) for an instance, without deployment."""
     from .tasks import run_background_tasks
@@ -636,6 +743,8 @@ def _run_background_tasks_and_doi_only(
             task_kwargs_by_task_name,
             progress_started_at,
             skip_deploy=skip_deploy,
+            task_names=task_names,
+            preserve_latest_user_action_on_failure=preserve_latest_user_action_on_failure,
         )
     )
 
@@ -789,20 +898,22 @@ def handle_subdomain_change(instance: Any, subdomain: str, subdomain_name: str) 
         return
 
     if instance.subdomain.subdomain != subdomain_name:
-        # The user modified the subdomain name
-        # In this special case, we avoid async task.
-        delete_result = delete_resource(instance.serialize(), AppActionOrigin.USER.value)
+        # Draft apps are not deployed.
+        if instance.latest_user_action != "Draft":
+            # The user modified the subdomain name
+            # In this special case, we avoid async task.
+            delete_result = delete_resource(instance.serialize(), AppActionOrigin.USER.value)
 
-        if not _old_release_is_removed(delete_result):
-            logger.error(
-                "handle_subdomain_change.aborted_release_not_removed instance_id=%s "
-                "old_subdomain=%s requested_subdomain=%s error=%s",
-                instance.pk,
-                instance.subdomain.subdomain,
-                subdomain_name,
-                delete_result.get("error") if isinstance(delete_result, dict) else None,
-            )
-            raise SubdomainChangeError()
+            if not _old_release_is_removed(delete_result):
+                logger.error(
+                    "handle_subdomain_change.aborted_release_not_removed instance_id=%s "
+                    "old_subdomain=%s requested_subdomain=%s error=%s",
+                    instance.pk,
+                    instance.subdomain.subdomain,
+                    subdomain_name,
+                    delete_result.get("error") if isinstance(delete_result, dict) else None,
+                )
+                raise SubdomainChangeError()
 
         old_subdomain = instance.subdomain
         instance.subdomain = subdomain
@@ -841,12 +952,12 @@ def get_app(app_slug):
         raise ValueError(f"App with slug {app_slug} not found")
 
 
-def setup_instance(instance, subdomain, app, project, user_action=None, is_created_by_user=False):
+def setup_instance(instance, subdomain, app, project, user_action=None, is_created_by_user=False, owner=None):
     instance.subdomain = subdomain
     instance.app = app
     instance.chart = instance.app.chart
     instance.project = project
-    instance.owner = project.owner
+    instance.owner = owner or project.owner
     instance.latest_user_action = user_action
     logger.info(
         "setup_instance.assigned instance_id=%s subdomain=%s app_slug=%s project_id=%s user_action=%s",
@@ -893,6 +1004,10 @@ def save_instance_and_related_data(instance: Any, form: Any) -> int:
     - int: The Id of the new or updated app instance.
     """
     logger.info("save_instance_and_related_data.start instance_id=%s", instance.pk)
+    reset_image_resolution(instance)
+    deployment_image = getattr(form, "deployment_image", None)
+    if deployment_image:
+        remember_deployment_image(instance, form.cleaned_data["image"], deployment_image)
     instance.save()
     form.save_m2m()
     instance.set_k8s_values()
@@ -1014,6 +1129,29 @@ def validate_ghcr_image(image: str):
     return image
 
 
+SOURCE_REGISTRY_NAMES = {RegistryHost.DOCKER_HUB: "Docker Hub", RegistryHost.GHCR: "GHCR"}
+
+
+def choose_image(image: str) -> str:
+    """Validate the image and pick the registry to deploy it from. Raises ValidationError."""
+    if is_harbor_image(image):
+        validate_harbor_image(image)
+        return image
+
+    proxy_image = get_deployment_image(image)
+    if proxy_image != image:
+        try:
+            validate_harbor_image(proxy_image)
+            return proxy_image
+        except (ValidationError, requests.RequestException, ValueError) as error:
+            logger.warning("Could not use the Harbor proxy for %s: %s", image, error)
+
+    registry, _, _ = parse_image_reference(image)
+    if registry in SOURCE_REGISTRY_NAMES:
+        validate_public_image(image, registry_name=SOURCE_REGISTRY_NAMES[registry])
+    return image
+
+
 def validate_docker_image(image: str):
     """Validates whether a given Docker image exists on Docker Hub."""
 
@@ -1115,7 +1253,7 @@ def generate_schema_org_compliant_app_metadata(app_instance: BaseAppInstance) ->
         raise ValueError(f"Project with id {app_instance.project_id} does not exist")
 
     # Convert models to dictionaries with safe defaults
-    app_data = model_to_dict(app_instance, exclude=["_state"])
+    app_data = model_to_dict(app_instance, exclude=APP_METADATA_EXCLUDED_FIELDS)
     user_data = model_to_dict(user_instance, exclude=["_state", "password"])
     project_data = model_to_dict(project_instance, exclude=["_state"])
 
@@ -1225,15 +1363,17 @@ def generate_schema_org_compliant_app_metadata(app_instance: BaseAppInstance) ->
             },
             "parentOrganization": {
                 "@type": "Organization",
-                "name": user_data.get("affiliations", [{}])[0].get("title", "")
-                if user_data.get("affiliations")
-                else "",
+                "name": (
+                    user_data.get("affiliations", [{}])[0].get("title", "") if user_data.get("affiliations") else ""
+                ),
                 "additionalProperty": {
                     "@type": "PropertyValue",
                     "name": "department",
-                    "value": user_data.get("affiliations", [{}])[0].get("department", "")
-                    if user_data.get("affiliations")
-                    else "",
+                    "value": (
+                        user_data.get("affiliations", [{}])[0].get("department", "")
+                        if user_data.get("affiliations")
+                        else ""
+                    ),
                 },
             },
         },
@@ -1298,31 +1438,6 @@ def get_minio_usage(minio_service_name: str) -> None | tuple[float, float]:
     return (round(used_bytes / GIB_FACTOR, 2), round(total_bytes / GIB_FACTOR, 2))
 
 
-def get_cached_ip_count(subdomain: str) -> int:
-    """Get IP count from cache."""
-    try:
-        return cache.get(f"ip_{subdomain}", 0)
-    except Exception as e:
-        logger.warning(f"Failed to get cached IP count for {subdomain}: {e}")
-        return 0
-
-
-def get_cached_monthly_ip_count(subdomain: str, year_month: str) -> int:
-    """
-    Get monthly IP count from cache.
-
-    Args:
-        subdomain: The app subdomain
-        year_month: Year-month string in format 'YYYYMM'.
-    """
-    try:
-        cache_key = f"monthly_ip_{subdomain}_{year_month}"
-        return cache.get(cache_key, 0)
-    except Exception as e:
-        logger.error(f"Failed to get cached monthly IP count for {subdomain}: {e}")
-        return 0
-
-
 def set_linkonly_reminder_date(instance) -> None:
     """
     Set the link permission level reminder email date.
@@ -1366,6 +1481,10 @@ def get_merged_k8s_values(instance: BaseAppInstance, ensure_up_to_date: bool = T
     """
     if ensure_up_to_date:
         instance.set_k8s_values()
+
+    validate_environment_overrides(
+        instance.environment_variables, instance.k8s_values_override, instance.environment_secret_imports
+    )
 
     # Get base k8s_values
     values = instance.k8s_values or {}
@@ -1448,6 +1567,10 @@ def generate_helm_install_command(
     # Append version if deploying via ghcr
     if parsed_version:
         command += f" --version {parsed_version} --repository-cache /app/charts/.cache/helm/repository"
+
+    # Wait for ShinyProxy before its old-pod cleanup hook runs.
+    if "shinyproxy" in chart:
+        command += " --wait --timeout 180s"
 
     return command
 

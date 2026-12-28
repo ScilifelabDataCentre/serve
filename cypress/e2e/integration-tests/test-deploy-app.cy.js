@@ -18,6 +18,9 @@ describe("Test deploying app", () => {
     // such as URL probing in the event-listener. Using timeout just over 3 minutes
     const shinyAppCmdTimeoutMs = 183000
 
+    // Timeout for background tasks
+    const taskTimeoutMs = 60000
+
     // Function to verify the displayed app status
     // Function to verify the displayed app permission level
     // Function to verify the expected_latest_user_action from data-app-action
@@ -219,7 +222,7 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name_project)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Project')
+            cy.selectAppVisibility('project')
             // Verify storage management link
             cy.get('a[href*="settings/?tab=storage"]')
                 .should('be.visible')
@@ -227,15 +230,14 @@ describe("Test deploying app", () => {
 
 
             // Set mount path (replaces old volume and path fields) - it's a select dropdown
-            cy.get('#id_mount_path').select('/home/data (project-vol (e2e-deploy-app-test))')
+            cy.get('#id_mount_path').selectAppDropdown('/home/data (project-vol (e2e-deploy-app-test))')
 
             cy.get('#id_port').clear().type(image_port)
             cy.get('#id_image').clear().type(image_name)
-            // Advanced settings section is always open, so we can directly access the field
-            // Scroll to the field to ensure it's in view
-            cy.get('#id_default_url_subpath').scrollIntoView().should('be.visible')
-            cy.get('#id_default_url_subpath').clear().type(default_url_subpath) // provide default_url_subpath
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            // Open Advanced settings before accessing the field
+            cy.getAppAdvancedField('#id_default_url_subpath').scrollIntoView().should('be.visible')
+            cy.getAppAdvancedField('#id_default_url_subpath').clear().type(default_url_subpath) // provide default_url_subpath
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // check that the app was created
@@ -262,10 +264,10 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name_project + '")').find('i.ellipsis.vertical.icon').click()
             cy.get('tr:contains("' + app_name_project + '")').find('a').contains('Settings').click()
             // checking that a) permissions can be changed to 'Link'; b) that the corresponding text field is shown and mandatory
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').should('be.visible')
             cy.get('#id_note_on_linkonly_privacy').clear().type(link_privacy_type_note)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
             verifyAppStatus(app_name_project, "Running", "Changing", "Running", "Link")
 
@@ -293,11 +295,11 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name_link)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').type(link_privacy_type_note)
             cy.get('#id_port').clear().type(image_port)
             cy.get('#id_image').clear().type(image_name)
-            cy.get('#id_mount_path').select(mount_path)
+            cy.get('#id_mount_path').selectAppDropdown(mount_path)
             cy.get('#div_id_invenio_tags').should('be.visible')
                 .within(() => {
                     cy.get('input[placeholder*="Start typing"]').should('be.visible').type(keyword)
@@ -353,17 +355,16 @@ describe("Test deploying app", () => {
                 .should('be.visible')
                 .within(() => {
                     cy.get('#awardNumberInput').should('be.visible').type(funder_number)
-                    cy.get('#funderNameInput').should('be.visible').type(funder_org)
+                    cy.get('#funderNameInput').should('be.visible').click().type(funder_org)
                     cy.get('#funderResults .list-group-item', { timeout: 10000 }).should('be.visible').contains(funder_org)
                     cy.get('#funderResults .list-group-item').first().click()
                     cy.get('#saveFunderBtn').should('not.be.disabled').click()
                 })
             cy.get('#fundersList').should('be.visible').and('contain', funder_org).and('contain', funder_number)
-            // Advanced settings section is always open, so we can directly access the field
-            // Scroll to the field to ensure it's in view
-            cy.get('#id_default_url_subpath').scrollIntoView().should('be.visible')
-            cy.get('#id_default_url_subpath').clear().type(default_url_subpath) // provide default_url_subpath
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            // Open Advanced settings before accessing the field
+            cy.getAppAdvancedField('#id_default_url_subpath').scrollIntoView().should('be.visible')
+            cy.getAppAdvancedField('#id_default_url_subpath').clear().type(default_url_subpath) // provide default_url_subpath
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             verifyAppStatus(app_name_link,  "Running", "Creating", "Running", "Link")
@@ -396,7 +397,7 @@ describe("Test deploying app", () => {
             cy.get('#id_name').clear().type(app_name_link_2) // now change name
             cy.get('#id_description').should('have.value', app_description) // description should be same as set before
             cy.get('#id_description').clear().type(app_description_2) // now change description
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_language').should('have.value', 'swe')
             cy.get('#id_language').select('eng')
             // keywords
@@ -428,7 +429,7 @@ describe("Test deploying app", () => {
                 .should('be.visible')
                 .within(() => {
                     cy.get('#awardNumberInput').should('be.visible').type(funder_number_two)
-                    cy.get('#funderNameInput').should('be.visible').type(funder_org_two)
+                    cy.get('#funderNameInput').should('be.visible').click().type(funder_org_two)
                     cy.get('#funderResults .list-group-item', { timeout: 10000 }).should('be.visible').contains(funder_org_two)
                     cy.get('#funderResults .list-group-item').first().click()
                     cy.get('#saveFunderBtn').should('not.be.disabled').click()
@@ -439,13 +440,12 @@ describe("Test deploying app", () => {
             cy.get('#id_port').clear().type(image_port_2)
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_image').clear().type(image_name_2)
-            cy.get('#id_mount_path').select(mount_path_2)
-            // Advanced settings section is always open, so we can directly access the field
-            // Scroll to the field to ensure it's in view
-            cy.get('#id_default_url_subpath').scrollIntoView().should('be.visible')
-            cy.get('#id_default_url_subpath').should('have.value', default_url_subpath) // default_url_subpath should be same as before
-            cy.get('#id_default_url_subpath').clear().type(changed_default_url_subpath) // provide changed_default_url_subpath
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.get('#id_mount_path').selectAppDropdown(mount_path_2)
+            // Open Advanced settings before accessing the field
+            cy.getAppAdvancedField('#id_default_url_subpath').scrollIntoView().should('be.visible')
+            cy.getAppAdvancedField('#id_default_url_subpath').should('have.value', default_url_subpath) // default_url_subpath should be same as before
+            cy.getAppAdvancedField('#id_default_url_subpath').clear().type(changed_default_url_subpath) // provide changed_default_url_subpath
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // NB: it will get status "Running" but it won't work because the new port is incorrect
@@ -468,7 +468,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name_link_2 + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name_link_2)
             cy.get('#id_description').should('have.value', app_description_2)
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_port').should('have.value', image_port_2)
             cy.get('#id_image').should('have.value', image_name_2)
             cy.get('#id_mount_path').find(':selected').should('contain', mount_path_2)
@@ -480,10 +480,9 @@ describe("Test deploying app", () => {
             cy.get('#fundersList').children().eq(1).find('.fw-semibold')
                 .should('contain', funder_org_two)
                 .and('contain', funder_number_two)
-            // Advanced settings section is always open, so we can directly access the field
-            // Scroll to the field to ensure it's in view
-            cy.get('#id_default_url_subpath').scrollIntoView().should('be.visible')
-            cy.get('#id_default_url_subpath').should('have.value', changed_default_url_subpath) // changed_url_subpath should be same as before
+            // Open Advanced settings before accessing the field
+            cy.getAppAdvancedField('#id_default_url_subpath').scrollIntoView().should('be.visible')
+            cy.getAppAdvancedField('#id_default_url_subpath').should('have.value', changed_default_url_subpath) // changed_url_subpath should be same as before
 
         } else {
             cy.logf('Skipped because create_resources is not true', Cypress.currentTest)
@@ -529,12 +528,12 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').type(link_privacy_type_note)
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
             cy.get('#id_port').clear().type(image_port)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             verifyAppStatus(app_name, "Running", "Creating", "Running", "Link", shinyAppCmdTimeoutMs)
@@ -549,7 +548,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
         } else {
@@ -583,12 +582,12 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').type(link_privacy_type_note)
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
             cy.get('#id_port').clear().type(image_port)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // back on project page
@@ -606,7 +605,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
 
@@ -641,13 +640,13 @@ describe("Test deploying app", () => {
 
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').type(link_privacy_type_note)
             cy.get('#id_volume').select(volume_display_text)
             cy.get('a[href*="settings/?tab=storage"]')
                 .should('be.visible')
                 .should('contain', 'Manage storage');
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             verifyAppStatus(app_name, "Running", "Creating", "Running", "Link")
@@ -664,7 +663,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_volume').find(':selected').should('contain', 'project-vol')
 
         } else {
@@ -698,7 +697,7 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').type(link_privacy_type_note)
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
@@ -708,7 +707,7 @@ describe("Test deploying app", () => {
                 .should('be.visible')
                 .should('contain', 'Manage storage');
 
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // back on project page
@@ -726,7 +725,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
 
@@ -761,7 +760,7 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').type(link_privacy_type_note)
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
@@ -770,7 +769,7 @@ describe("Test deploying app", () => {
             cy.get('a[href*="settings/?tab=storage"]')
                 .should('be.visible')
                 .should('contain', 'Manage storage');
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // back on project page
@@ -788,7 +787,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
 
@@ -824,12 +823,12 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').type(link_privacy_type_note)
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
             cy.get('#id_port').clear().type(image_port)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // back on project page
@@ -847,7 +846,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
 
@@ -861,7 +860,7 @@ describe("Test deploying app", () => {
             // here we change the app name from app_name to app_name_edited
             cy.get('#id_name').type("-edited")
             cy.get('#id_description').type(", edited description.")
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // back on project page
@@ -915,12 +914,12 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').type(link_privacy_type_note)
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name_1)
             cy.get('#id_port').clear().type(image_port)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // back on project page
@@ -938,7 +937,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_image').should('have.value', image_name_1)
             cy.get('#id_port').should('have.value', image_port)
 
@@ -949,7 +948,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('i.ellipsis.vertical.icon').click()
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_image').clear().type(image_name_2)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // back on project page
@@ -973,7 +972,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('i.ellipsis.vertical.icon').click()
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_subdomain').clear().type(subdomain_change)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // verify that the app status now equals Running
@@ -992,7 +991,7 @@ describe("Test deploying app", () => {
             cy.contains('.card-title', project_name).parents('.card-body').siblings('.card-footer').find('a:contains("Open")').first().click()
             cy.get('tr:contains("' + app_name + '")').find('i.ellipsis.vertical.icon').click()
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
 
         } else {
             cy.logf('Skipped because create_resources is not true', Cypress.currentTest)
@@ -1025,12 +1024,12 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Link')
+            cy.selectAppVisibility('link')
             cy.get('#id_note_on_linkonly_privacy').type(link_privacy_type_note)
             cy.get('#id_source_code_url').type(source_code_url)
             cy.get('#id_image').clear().type(image_name)
             cy.get('#id_port').clear().type(image_port)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // back on project page
@@ -1048,7 +1047,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_name').should('have.value', app_name)
             cy.get('#id_description').should('have.value', app_description)
-            cy.get('#id_access').find(':selected').should('contain', 'Link')
+            cy.get('#id_access input[type="radio"]:checked').should('have.value', 'link')
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_port').should('have.value', image_port)
 
@@ -1059,7 +1058,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('i.ellipsis.vertical.icon').click()
             cy.get('tr:contains("' + app_name + '")').find('a').contains('Settings').click()
             cy.get('#id_subdomain').clear().type(subdomain_change)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // back on project page
@@ -1116,12 +1115,13 @@ describe("Test deploying app", () => {
             cy.get('#id_description').clear().type(app_description)
             cy.get('#id_port').clear().type("8501")
             cy.get('#id_image').clear().type(image_name)
-            cy.get('#id_mount_path').select("/home/data (project-vol (e2e-deploy-app-test))")
+            cy.get('#id_mount_path').selectAppDropdown("/home/data (project-vol (e2e-deploy-app-test))")
+            cy.selectAppVisibility('project')
             // fill out subdomain field
             cy.get('#id_subdomain').clear().type(subdomain)
 
             // create the app
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             verifyAppStatus(app_name, "Running", "Creating", "Running", "Project")
@@ -1138,6 +1138,7 @@ describe("Test deploying app", () => {
             cy.get('#id_description').clear().type(app_description)
             cy.get('#id_port').clear().type("8501")
             cy.get('#id_image').clear().type(image_name)
+            cy.selectAppVisibility('project')
 
             // fill out subdomain field
             cy.get('#id_subdomain').clear().type(subdomain)
@@ -1150,7 +1151,7 @@ describe("Test deploying app", () => {
             cy.get('#id_subdomain').blur()
             cy.get('#div_id_subdomain').should('contain.text', 'The subdomain is available')
             // create the app
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             verifyAppStatus(app_name_2, "Running", "Creating", "Running", "Project")
@@ -1166,7 +1167,7 @@ describe("Test deploying app", () => {
             cy.get('tr:contains("' + app_name + '")').find('a').contains("Settings").click()
             cy.get('#id_subdomain').clear().type(subdomain_3)
 
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // check that the app was updated with the correct subdomain
@@ -1244,10 +1245,10 @@ describe("Test deploying app", () => {
             cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
             cy.get('#id_name').type(app_name_statuses)
             cy.get('#id_description').type(app_description)
-            cy.get('#id_access').select('Project')
+            cy.selectAppVisibility('project')
             cy.get('#id_port').type("8501")
             cy.get('#id_image').type("hkqxqxkhkqwxhkxwh") // input random string
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
 
             // Invalid image should be rejected by server-side validation - app must not be created
             cy.url().should('include', '/apps/create/')
@@ -1256,7 +1257,7 @@ describe("Test deploying app", () => {
             // Now submit with a valid image
             cy.logf("Now creating the app with a valid image reference - expecting Running", Cypress.currentTest)
             cy.get('#id_image').clear().type(image_name)
-            cy.get('#submit-id-submit').should('be.visible').contains('Submit').click()
+            cy.submitAppForm()
             cy.completeAppSubmissionFlow()
 
             // using longer custom timeout for app to reach Running
@@ -1283,6 +1284,81 @@ describe("Test deploying app", () => {
       }
     })
 
+    // This test verifies that progress page displays the correct status of background tasks
+    it("displays the correct status indicators when background tasks succeed with public visibility", { defaultCommandTimeout: defaultCmdTimeoutMs }, () => {
+        // Test of background tasks
+        // Names of objects to create
+        const project_name = TEST_PROJECT_DATA.project_name
+        const app_name = "e2e-custom-example"
+        const app_description = "e2e-custom-description"
+        const image_name = "ghcr.io/scilifelabdatacentre/example-streamlit:240312-1531"
+        const image_port = "8501"
+        const app_type = "Custom App"
+        const app_source_code_public = "https://source.org/"
+
+        if (createResources === true) {
+            cy.visit("/projects/")
+            cy.contains('.card-title', project_name).parents('.card-body').siblings('.card-footer').find('a:contains("Open")').first().click()
+
+            // Create an app with public permissions
+            cy.logf("Creating a project app", Cypress.currentTest)
+            cy.get('div.card-body:contains("' + app_type + '")').siblings('.card-footer').find('a:contains("Create")').click()
+            cy.get('#id_name').type(app_name)
+            cy.get('#id_description').type(app_description)
+            cy.selectAppVisibility('public')
+            cy.get('#id_port').clear().type(image_port)
+            cy.get('#id_image').clear().type(image_name)
+            cy.get('#id_source_code_url').type(app_source_code_public)
+            cy.submitAppForm()
+
+            // Verify that the background task progress is displayed correctly.
+            cy.logf("Checking background tasks progress", Cypress.currentTest)
+            // Verify checking image access task
+            cy.get('#step-list').contains('.step-row', 'Check Image Access')
+                .find('.step-detail-copy')
+                .should('contain', 'Currently running')
+            cy.get('#step-list').contains('.step-row', 'Check Image Access')
+                .find('.step-detail-copy', { timeout: 60000 })
+                .should('contain', 'Completed successfully')
+            // Verify checking image compatibility task
+            cy.get('#step-list').contains('.step-row', 'Check Image Compatibility')
+                .find('.step-detail-copy')
+                .should('contain', 'Currently running')
+            cy.get('#step-list').contains('.step-row', 'Check Image Compatibility')
+                .find('.step-detail-copy', { timeout: 60000 })
+                .should('contain', 'Completed successfully')
+            // Verify checking source code url task
+            cy.get('#step-list').contains('.step-row', 'Check Source Code URL')
+                .find('.step-detail-copy')
+                .should('contain', 'Currently running')
+            cy.get('#step-list').contains('.step-row', 'Check Source Code URL')
+                .find('.step-detail-copy', { timeout: 60000 })
+                .should('contain', 'Completed successfully')
+            // Verify reserving DOI task
+            cy.get('#step-list').contains('.step-row', 'Reserve a Digital Object Identifier (DOI)')
+                .find('.step-detail-copy')
+                .should('contain', 'Currently running')
+            cy.get('#step-list').contains('.step-row', 'Reserve a Digital Object Identifier (DOI)')
+                .find('.step-detail-copy', { timeout: 60000 })
+                .should('contain', 'Completed successfully')
+            // Verify running Deploy app
+            cy.get('#step-list').contains('.step-row', 'Deploy app')
+                .find('.step-detail-copy')
+                .should('contain', 'Waiting for app status')
+            cy.get('#step-list').contains('.step-row', 'Deploy app')
+                .find('.step-detail-copy', { timeout: 60000 })
+                .should('contain', 'The app is running')
+
+            // Verify that it redirects to the detail page after the deployment is completed
+            cy.logf("Checking it redirects to the app detail page", Cypress.currentTest)
+            cy.location('pathname', { timeout: 60000 })
+                .should('include', '/apps/details/')
+            cy.get('h1').should('contain', app_name)
+            cy.get('#deployment-message').should('contain', 'The app is running')
+        } else {
+            cy.logf('Skipped because create_resources is not true', Cypress.currentTest)
+        }
+    })
 
     after(() => {
 

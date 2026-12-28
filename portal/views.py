@@ -18,6 +18,10 @@ from django.utils.text import slugify
 from django.views.generic import View
 
 from apps.app_registry import APP_REGISTRY
+from apps.environment_variables import (
+    public_environment_configuration,
+    public_environment_requirements,
+)
 from apps.models import Apps, BaseAppInstance, SocialMixin
 from common.tasks import send_email_task
 from studio.utils import get_logger
@@ -30,7 +34,7 @@ from .cache import (
     get_public_pages_cache_timeout,
 )
 from .forms import TeachingRequestForm
-from .models import EventsObject, NewsObject
+from .models import EventsObject, MaintenanceWindow, NewsObject
 
 logger = get_logger(__name__)
 
@@ -114,9 +118,14 @@ def __get_content_stats() -> dict[str, int]:
         return cached_stats
 
     apps = BaseAppInstance.objects.get_app_instances_not_deleted().filter(app__category__slug="serve")
+    public_q = Q()
+    for orm in set(APP_REGISTRY.iter_orm_models()):
+        if issubclass(orm, SocialMixin):
+            public_q |= Q(**{f"{orm._meta.model_name}__access": "public"})
+
     stats = {
         "n_apps": apps.count(),
-        "n_apps_public": apps.filter(k8s_values__permission="public").count(),
+        "n_apps_public": apps.filter(public_q).count(),
     }
     cache.set(cache_key, stats, timeout=_get_public_apps_cache_timeout())
     return stats
@@ -157,10 +166,8 @@ def get_public_apps(request, app_id=0, collection=None, order_by="updated_on", o
         if collection:
             filters &= Q(collections__slug=collection)
 
-        queryset = (
-            app_orm.objects.filter(filters)
-            .select_related("owner__userprofile", "k8s_user_app_status", "project", "app")
-            .prefetch_related("tags")
+        queryset = app_orm.objects.filter(filters).select_related(
+            "owner__userprofile", "k8s_user_app_status", "project", "app"
         )
         return queryset
 
@@ -254,6 +261,7 @@ def add_additional_context_to_public_apps(published_apps):
         )
         tags.update(tag_list)
         k8s_values = getattr(app, "k8s_values", {})
+        environment_names, has_unlisted_environment_variables = public_environment_requirements(app)
 
         try:
             app.status_group = app.get_status_group()
@@ -276,9 +284,12 @@ def add_additional_context_to_public_apps(published_apps):
                 "department_search": department_search,
                 "department_search_extra": department_search_extra,
                 "tag_list": tag_list,
-                "tag_string": ",".join(tag_list),
+                "tag_string": " | ".join(tag_list),
                 "image": k8s_values.get("appconfig", {}).get("image", "Not available"),
                 "port": k8s_values.get("appconfig", {}).get("port", "Not available"),
+                "environment_names": environment_names,
+                "environment_configuration": json.dumps(public_environment_configuration(app)),
+                "has_unlisted_environment_variables": has_unlisted_environment_variables,
                 "userid": k8s_values.get("appconfig", {}).get("userid", "Not available"),
                 "pvc": k8s_values.get("apps", {}).get("volumeK8s") or None,
                 "logo": app.app.logo,
@@ -455,6 +466,11 @@ def cite(request):
     return render(request, template, locals())
 
 
+def fair_principles(request):
+    template = "portal/fair_principles.html"
+    return render(request, template, locals())
+
+
 def contact(request):
     template = "portal/contact.html"
     return render(request, template, locals())
@@ -528,6 +544,11 @@ def get_news(request):
             news.body_html = markdown.markdown(news.body)
         cache.set(NEWS_CACHE_KEY, news_objects, timeout=get_public_pages_cache_timeout())
     return render(request, "news/news.html", {"news_objects": news_objects})
+
+
+def get_maintenance_windows(request):
+    windows = MaintenanceWindow.objects.order_by("date", "start_time")
+    return render(request, "maintenance/maintenance.html", {"windows": windows})
 
 
 def get_collections_index(request):

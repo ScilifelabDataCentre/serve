@@ -1,12 +1,13 @@
 from crispy_bootstrap5.bootstrap5 import BS5Accordion
 from crispy_forms.bootstrap import Accordion, AccordionGroup, PrependedText
-from crispy_forms.layout import HTML, Div, Layout
+from crispy_forms.layout import HTML, Div
 from django import forms
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 
 from apps.forms.base import AppBaseForm
+from apps.forms.environment_variables import EnvironmentVariablesMixin
 from apps.forms.field.common import SRVCommonDivField
 from apps.forms.field.widget import FlavorSelect
 from apps.forms.mixins import (
@@ -20,7 +21,7 @@ from projects.models import Flavor
 __all__ = ["DashForm"]
 
 
-class DashForm(ContainerImageMixin, CreatorsMixin, KeywordTagsValidationMixin, AppBaseForm):
+class DashForm(EnvironmentVariablesMixin, ContainerImageMixin, CreatorsMixin, KeywordTagsValidationMixin, AppBaseForm):
     flavor = forms.ModelChoiceField(
         queryset=Flavor.objects.none(), required=False, empty_label=None, widget=FlavorSelect
     )
@@ -94,12 +95,8 @@ class DashForm(ContainerImageMixin, CreatorsMixin, KeywordTagsValidationMixin, A
         general_fields = [
             SRVCommonDivField("name", required=True),
             SRVCommonDivField("description", rows=4, required=True),
+            SRVCommonDivField("note_on_linkonly_privacy", rows=3),
             SRVCommonDivField("invenio_tags", template="apps/invenio_tags_field.html"),
-            SRVCommonDivField("access"),
-            SRVCommonDivField(
-                "note_on_linkonly_privacy",
-                rows=1,
-            ),
             self.get_creators_field_layout(),
         ]
 
@@ -165,7 +162,8 @@ class DashForm(ContainerImageMixin, CreatorsMixin, KeywordTagsValidationMixin, A
                 mark_safe("<span id='id_custom_default_url_prepend'>Subdomain/</span>"),
                 template="apps/partials/srv_prepend_append_input_group.html",
             ),
-            active=True,
+            *self.get_environment_variables_layout(),
+            active=False,
         )
 
         accordion = BS5Accordion(
@@ -179,7 +177,7 @@ class DashForm(ContainerImageMixin, CreatorsMixin, KeywordTagsValidationMixin, A
 
         body = Div(accordion, css_class="card-body")
         body.always_open = True
-        self.helper.layout = Layout(body, self.footer)
+        self._set_app_form_layout(body)
 
     @property
     def changed_data(self):
@@ -212,6 +210,8 @@ class DashForm(ContainerImageMixin, CreatorsMixin, KeywordTagsValidationMixin, A
     class Meta:
         model = DashInstance
         fields = [
+            "environment_variables",
+            "environment_secret_imports",
             "name",
             "description",
             "flavor",

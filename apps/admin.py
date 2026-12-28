@@ -1,11 +1,15 @@
 from datetime import datetime
 
 from django.contrib import admin, messages
+from django.core.exceptions import ValidationError
 from django.db.models.query import QuerySet
 from django.http import HttpResponse
+from django.http.request import HttpRequest
 from django.utils import timezone
 
+from apps.app_registry import APP_REGISTRY
 from apps.constants import AppActionOrigin
+from apps.harbor import reset_image_resolution
 from projects.models import PersistentVolumeMountPath
 from studio.utils import get_logger
 
@@ -43,6 +47,18 @@ from .tasks import delete_resource, deploy_resource
 logger = get_logger(__name__)
 
 
+def schedule_redeploy(instance):
+    """Refresh an app instance's k8s values and schedule a forced helm redeploy."""
+    reset_image_resolution(instance)
+    instance.set_k8s_values()
+    instance.url = get_URI(instance)
+    instance.latest_user_action = "Changing"
+    instance.save(update_fields=["k8s_values", "url", "latest_user_action"])
+    reset_k8s_user_app_status_for_deployment(instance)
+
+    deploy_resource.delay(instance.serialize(), force_redeploy=True)
+
+
 @admin.register(AppStatus)
 class AppStatusAdmin(admin.ModelAdmin):
     list_display = (
@@ -75,6 +91,15 @@ class K8sUserAppStatusAdmin(admin.ModelAdmin):
 
 
 class BaseAppAdmin(admin.ModelAdmin):
+    exclude = ("environment_variables", "environment_secret_imports")
+
+    project_scoped_fields = {
+        "subdomain": "project_id",
+        "flavor": "project_id",
+        "volume": "project_id",
+        "mount_path": "volume__project_id",
+        "environment": "project_id",
+    }
     search_fields = (
         "name",
         "owner__username",
@@ -100,6 +125,65 @@ class BaseAppAdmin(admin.ModelAdmin):
         "export_values_yaml",
         "set_linkonly_reminder_dates",
     ]
+
+    def get_queryset(self, request):
+        """Fetch related objects used by list_display in the same query to avoid N+1 queries."""
+        return (
+            super().get_queryset(request).select_related("owner", "project", "app", "subdomain", "k8s_user_app_status")
+        )
+
+    def _related_object_id(self, request, obj, field_name):
+        """Get a related object ID from the form or saved object."""
+        selected_id = request.POST.get(field_name) or request.GET.get(field_name)
+        if not selected_id:
+            return getattr(obj, f"{field_name}_id", None) if obj else None
+
+        related_model = self.model._meta.get_field(field_name).remote_field.model
+        try:
+            return related_model._meta.pk.to_python(selected_id)
+        except (TypeError, ValueError, ValidationError):
+            return None
+
+    def get_form(self, request, obj=None, **kwargs):
+        """Limit related field choices to the selected project."""
+        form = super().get_form(request, obj, **kwargs)
+        project_id = self._related_object_id(request, obj, "project")
+        if not project_id:
+            return form
+
+        app_id = self._related_object_id(request, obj, "app")
+        app_slug = Apps.objects.filter(pk=app_id).values_list("slug", flat=True).first() if app_id else None
+
+        for field_name, project_lookup in self.project_scoped_fields.items():
+            form_field = form.base_fields.get(field_name)
+            if form_field is None or not hasattr(form_field, "queryset"):
+                continue
+
+            filters = {project_lookup: project_id}
+            if field_name == "environment" and app_slug:
+                filters["app__slug"] = app_slug
+
+            form_field.queryset = form_field.queryset.filter(**filters)
+
+        return form
+
+    def save_related(self, request: HttpRequest, form, formsets, change):
+        """
+        Change 'k8s_values' when 'access' is changed and display a message prompting the admin user
+        to redeploy.
+        """
+        super().save_related(request, form, formsets, change)
+        obj = form.instance
+        if change and hasattr(obj, "access") and "access" in form.changed_data:
+            obj.set_k8s_values()
+            obj.save(update_fields=["k8s_values"])
+            self.message_user(
+                request,
+                f"Access changed to '{obj.access}'. 'k8s_values' were updated, "
+                "but the change is NOT applied on the cluster until you run "
+                "'(Re)deploy resources'.",
+                messages.WARNING,
+            )
 
     @admin.display(description="Status")
     def display_status(self, obj):
@@ -139,13 +223,7 @@ class BaseAppAdmin(admin.ModelAdmin):
         scheduled_count = 0
 
         for instance in queryset:
-            instance.set_k8s_values()
-            instance.url = get_URI(instance)
-            instance.latest_user_action = "Changing"
-            instance.save(update_fields=["k8s_values", "url", "latest_user_action"])
-            reset_k8s_user_app_status_for_deployment(instance)
-
-            deploy_resource.delay(instance.serialize(), force_redeploy=True)
+            schedule_redeploy(instance)
             scheduled_count += 1
 
         if scheduled_count:
@@ -161,12 +239,21 @@ class BaseAppAdmin(admin.ModelAdmin):
         failure_count = 0
 
         for instance in queryset:
+            model_class = APP_REGISTRY.get_orm_model(instance.app.slug)
+            if model_class is not None and not isinstance(instance, model_class):
+                instance = model_class.objects.get(pk=instance.pk)
+
+            update_fields = ["latest_user_action", "deleted_on", "k8s_values"]
+            if hasattr(instance, "access"):
+                instance.access = "private"
+                update_fields.append("access")
+
             instance.set_k8s_values()
             # Set latest_user_action to Deleting
             # This hides the app from the user UI
             instance.latest_user_action = "Deleting"
             instance.deleted_on = timezone.now()
-            instance.save(update_fields=["latest_user_action", "deleted_on"])
+            instance.save(update_fields=update_fields)
             delete_resource.delay(instance.serialize(), AppActionOrigin.USER.value)
             info_dict = instance.info
             if info_dict:
@@ -182,7 +269,9 @@ class BaseAppAdmin(admin.ModelAdmin):
             self.message_user(request, f"{success_count} apps successfully deleted.", messages.SUCCESS)
         if failure_count:
             self.message_user(
-                request, f"Failed to delete {failure_count} apps. Check logs for details.", messages.ERROR
+                request,
+                f"Failed to delete {failure_count} apps. Check logs for details.",
+                messages.ERROR,
             )
 
     @admin.action(description="Set new dates for reminders of Link permission apps")
@@ -211,7 +300,9 @@ class BaseAppAdmin(admin.ModelAdmin):
             )
         else:
             self.message_user(
-                request, "There was not a single app with Link permission among the selected apps.", messages.ERROR
+                request,
+                "There was not a single app with Link permission among the selected apps.",
+                messages.ERROR,
             )
 
     @admin.action(description="Export values as YAML")
@@ -245,22 +336,22 @@ class BaseAppAdmin(admin.ModelAdmin):
 
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
 
-        self.message_user(request, f"Exported {queryset.count()} app instance(s) values as YAML.", messages.SUCCESS)
+        self.message_user(
+            request,
+            f"Exported {queryset.count()} app instance(s) values as YAML.",
+            messages.SUCCESS,
+        )
 
         return response
 
 
 @admin.register(BaseAppInstance)
 class BaseAppInstanceAdmin(BaseAppAdmin):
-    list_display = BaseAppAdmin.list_display + ("display_subclass",)
+    list_display = BaseAppAdmin.list_display + ("display_app_type",)
 
-    @admin.display(description="Subclass")
-    def display_subclass(self, obj):
-        subclasses = BaseAppInstance.__subclasses__()
-        for subclass in subclasses:
-            app_type = getattr(obj, subclass.__name__.lower(), None)
-            if app_type:
-                return app_type.__class__.__name__
+    @admin.display(description="App type")
+    def display_app_type(self, obj):
+        return obj.app.name
 
 
 @admin.register(RStudioInstance)
@@ -386,10 +477,40 @@ class StreamlitInstanceAdmin(BaseAppAdmin):
 class SubdomainAdmin(admin.ModelAdmin):
     list_display = (
         "subdomain",
+        "custom_domain",
         "project__name",
     )
-    search_fields = ("subdomain", "project__name")
+    search_fields = ("subdomain", "custom_domain", "project__name")
     list_filter = ("subdomain", "project")
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "custom_domain" not in form.changed_data:
+            return
+
+        # Deleted apps can still reference their subdomain; never redeploy those.
+        base_instance = (
+            BaseAppInstance.objects.get_app_instances_not_deleted().filter(subdomain=obj).select_related("app").first()
+        )
+        if base_instance is None:
+            self.message_user(
+                request,
+                f"No running app uses subdomain {obj.subdomain}; the custom domain applies on its next deployment.",
+                messages.WARNING,
+            )
+            return
+
+        # Resolve the concrete app type so its own get_k8s_values() is used.
+        from .app_registry import APP_REGISTRY
+
+        model_class = APP_REGISTRY.get_orm_model(base_instance.app.slug)
+        instance = model_class.objects.get(pk=base_instance.pk) if model_class else base_instance
+        schedule_redeploy(instance)
+        self.message_user(
+            request,
+            f"Scheduled redeployment of {obj.subdomain} to apply the custom domain change.",
+            messages.SUCCESS,
+        )
 
 
 @admin.register(DepictioInstance)

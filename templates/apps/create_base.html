@@ -2,42 +2,45 @@
 {% block title %}{{ form_header }} {{ app.name }}{% endblock %}
 {% load custom_tags %}
 {% load crispy_forms_tags %}
+{% load static %}
 
 {% block content %}
 {% load get_setting %}
 {% include "breadcrumbs/bc_app_create.html" %}
 
 <div class="row d-flex justify-content-center mt-2">
-    <div class="col-12 col-xl-8">
+    <div class="col-12{% if not form.has_settings_sidebar %} col-xl-8{% endif %}">
         <div class="w-100 card shadow border-1">
             <div class="card-body">
             {% if app_id %}
-              <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+              <div class="serve-page-heading d-flex align-items-center justify-content-between gap-3 mb-3">
                 <h1 class="h3 mb-0 card-title">Edit {{ form.instance.name }}</h1>
                 {% if user.is_authenticated and user.is_staff %}
-                  <div class="dropdown">
-                    <a
-                      href="#"
-                      class="btn btn-primary serve-admin-dropdown-trigger"
-                      role="button"
+                  <div class="dropdown serve-admin-menu">
+                    <button
+                      type="button"
+                      class="btn serve-admin-menu-trigger"
                       id="appAdminMenu"
                       data-bs-toggle="dropdown"
                       aria-expanded="false"
                       data-cy="admin-app-menu"
                     >
-                      <span class="me-1" aria-hidden="true">🐳</span>
+                      <span class="serve-admin-menu-icon" aria-hidden="true"><i class="bi bi-shield-lock"></i></span>
                       <span>Admin View</span>
-                      <i class="bi bi-caret-down-fill small ms-2" aria-hidden="true"></i>
-                    </a>
-                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="appAdminMenu">
+                      <i class="bi bi-chevron-down serve-admin-menu-chevron" aria-hidden="true"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end serve-admin-menu-dropdown" aria-labelledby="appAdminMenu">
+                      <li><h2 class="dropdown-header">Admin tools</h2></li>
                       <li>
                         <a
                           class="dropdown-item"
                           href="{% url 'admin:apps_'|add:model_name|add:'_change' app_id %}"
                           data-cy="admin-app"
                           target="_blank"
+                          rel="noopener"
                         >
-                          App admin page
+                          <i class="bi bi-gear" aria-hidden="true"></i>
+                          <span>App admin page</span>
                         </a>
                       </li>
                       <li>
@@ -46,8 +49,10 @@
                           href="{% url 'apps:background_tasks' project.slug app_slug app_id %}"
                           data-cy="app-background-tasks"
                           target="_blank"
+                          rel="noopener"
                         >
-                          Background tasks
+                          <i class="bi bi-activity" aria-hidden="true"></i>
+                          <span>Background tasks</span>
                         </a>
                       </li>
                     </ul>
@@ -72,6 +77,7 @@
     </div>
 </div>
 
+<script src="{% static 'js/app_select_dropdowns.js' %}"></script>
 <script>
 // Fetch docker image suggestions and populate the datalist
 document.addEventListener("DOMContentLoaded", function() {
@@ -125,14 +131,45 @@ document.addEventListener("DOMContentLoaded", function() {
     //});
 });
 
+    function clearFormFieldError(field, errorId) {
+        field.classList.remove('is-invalid');
+        field.removeAttribute('aria-invalid');
+        const descriptions = (field.getAttribute('aria-describedby') || '')
+            .split(/\s+/).filter(id => id && id !== errorId);
+        if (descriptions.length) field.setAttribute('aria-describedby', descriptions.join(' '));
+        else field.removeAttribute('aria-describedby');
+        document.getElementById(errorId)?.remove();
+    }
+
+    function clearEditedFieldError(event) {
+        const field = event.target;
+        if (!field.matches('input, select, textarea') || !field.closest('form.needs-validation')) return;
+        if (field.name === 'access' && field.type === 'radio') {
+            if (!field.checked) return;
+            const group = field.closest('.app-visibility');
+            if (!group) return;
+            group.querySelectorAll('input[name="access"]').forEach(input => clearFormFieldError(input, 'id_access_error'));
+            clearFormFieldError(group, 'id_access_error');
+            return;
+        }
+        if (field.id === 'id_subdomain' || field.closest('[data-environment-editor], [data-environment-secret-editor]')) return;
+        const errorId = `${field.id}_error`;
+        if (field.classList.contains('is-invalid') && document.getElementById(errorId)) {
+            clearFormFieldError(field, errorId);
+        }
+    }
+
+    document.addEventListener('input', clearEditedFieldError);
+    document.addEventListener('change', clearEditedFieldError);
+
     function clearSubdomainValidation() {
         // Must clear django form validation message
         $("#id_subdomain").each(function() {
             $(this).removeClass("is-valid");
-            $(this).removeClass("is-invalid");
+            clearFormFieldError(this, 'id_subdomain_error');
         });
 
-        $(".client-validation-feedback").each(function() {
+        $("#div_id_subdomain .client-validation-feedback").each(function() {
             $(this).text("");
             $(this).hide();
             $(this).removeClass("client-validation-valid");
@@ -181,6 +218,7 @@ document.addEventListener("DOMContentLoaded", function() {
             $("#submit-id-submit").prop("disabled", false);
             $("#id_subdomain").addClass("is-valid");
             $("#id_subdomain").removeClass("is-invalid");
+            $("#id_subdomain").removeAttr("aria-invalid");
             //console.log($('#id_subdomain').siblings('.client-validation-feedback'))
             $('#id_subdomain').siblings('.client-validation-feedback').addClass("client-validation-valid");
             $('#id_subdomain').siblings(".client-validation-feedback").removeClass("client-validation-invalid");
@@ -190,6 +228,7 @@ document.addEventListener("DOMContentLoaded", function() {
             $("#submit-id-submit").prop("disabled", true);
             $("#id_subdomain").addClass("is-invalid");
             $("#id_subdomain").removeClass("is-valid");
+            $("#id_subdomain").attr("aria-invalid", "true");
             //console.log($('#id_subdomain').siblings('.client-validation-feedback'))
             $('#id_subdomain').siblings(".client-validation-feedback").addClass("client-validation-invalid");
             $('#id_subdomain').siblings(".client-validation-feedback").removeClass("client-validation-valid");
@@ -200,7 +239,7 @@ document.addEventListener("DOMContentLoaded", function() {
     }
      // Function to toggle visibility based on select value
      function toggleVisibilityPublicPermission() {
-        var accessSelect = document.getElementById('id_access');
+        var accessSelect = document.querySelector('input[name="access"]:checked') || document.getElementById('id_access');
         var noteOnLinkOnlyDiv = document.getElementById('div_id_note_on_linkonly_privacy');
         // Ensure elements exist before attempting to use them
 
@@ -214,12 +253,12 @@ document.addEventListener("DOMContentLoaded", function() {
         }
     }
     function toggleAccessHelpText() {
-        const accessSelect = document.getElementById('id_access');
+        const accessSelect = document.querySelector('input[name="access"]:checked') || document.getElementById('id_access');
         const accessHelpText = document.getElementById('id_access_helptext');
 
-        if (!accessSelect || !accessHelpText) return;
+        if (!accessSelect || !accessHelpText || accessSelect.disabled) return;
 
-        if (!accessHelpText.dataset.defaultText) {
+        if (!("defaultText" in accessHelpText.dataset)) {
             accessHelpText.dataset.defaultText = accessHelpText.textContent;
         }
 
@@ -233,6 +272,82 @@ document.addEventListener("DOMContentLoaded", function() {
             accessSelect.value === 'public'
                 ? publicText
                 : accessHelpText.dataset.defaultText;
+    }
+
+    function toggleVisibilityRequirements() {
+        const accessSelect = document.querySelector('input[name="access"]:checked') || document.getElementById('id_access');
+        const description = document.getElementById('id_description');
+        if (!accessSelect || !description) return;
+
+        const required = accessSelect.value === 'public' || accessSelect.value === 'link';
+        description.required = required;
+        description.setAttribute('aria-required', required ? 'true' : 'false');
+
+        const label = document.querySelector('label[for="id_description"]');
+        if (!label) return;
+        let marker = label.querySelector('.asteriskField');
+        if (required && !marker) {
+            marker = document.createElement('span');
+            marker.className = 'asteriskField app-required-marker';
+            marker.textContent = '*';
+            label.appendChild(marker);
+        }
+        if (marker) marker.hidden = !required;
+    }
+
+    function initVisibilityDeselection(content = document) {
+        content.querySelectorAll('.app-visibility-option').forEach(function(option) {
+            if (option.dataset.deselectionReady === 'true') return;
+            option.dataset.deselectionReady = 'true';
+
+            const input = option.querySelector('input[type="radio"][name="access"]');
+            if (!input) return;
+
+            option.addEventListener('pointerdown', function() {
+                option.dataset.wasChecked = input.checked ? 'true' : 'false';
+            });
+            input.addEventListener('click', function() {
+                if (!input.disabled && option.dataset.wasChecked === 'true') {
+                    input.checked = false;
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                delete option.dataset.wasChecked;
+            });
+            input.addEventListener('keydown', function(event) {
+                if (!input.disabled && input.checked && (event.key === ' ' || event.key === 'Spacebar')) {
+                    event.preventDefault();
+                    input.checked = false;
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            });
+        });
+    }
+
+    let sidebarPositionFrame;
+    function updateSidebarPosition() {
+        if (sidebarPositionFrame) return;
+        sidebarPositionFrame = window.requestAnimationFrame(function() {
+            sidebarPositionFrame = null;
+            const sidebar = document.querySelector('.app-form-sidebar');
+            const layout = document.querySelector('.app-form-layout');
+            const mainForm = document.querySelector('.app-form-main');
+            if (!sidebar || !layout || !mainForm || window.innerWidth < 992) {
+                if (sidebar) sidebar.style.removeProperty('--app-form-sidebar-offset');
+                return;
+            }
+
+            const stickyTop = 16;
+            const scrollTop = window.scrollY;
+            const maximumScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+            const stickyStart = layout.getBoundingClientRect().top + scrollTop - stickyTop;
+            const stickyDistance = Math.max(1, maximumScroll - stickyStart);
+            const progress = Math.min(1, Math.max(0, (scrollTop - stickyStart) / stickyDistance));
+            const mainBottomAtPageEnd = mainForm.getBoundingClientRect().bottom + scrollTop - maximumScroll;
+            const sidebarBottomWithoutOffset = stickyTop + sidebar.offsetHeight;
+            const finalOffset = Math.max(0, mainBottomAtPageEnd - sidebarBottomWithoutOffset);
+
+            sidebar.style.setProperty('--app-form-sidebar-offset', `${finalOffset * progress}px`);
+        });
     }
 
     // SS-1176 Users are able to set a custom default start URL for their apps
@@ -284,12 +399,15 @@ document.addEventListener("DOMContentLoaded", function() {
         updateUrlWithSubdomain();
     }
     function selectValidation(event) {
+        clearSubdomainValidation();
         doneTyping(event.target.value);
     }
     function runScript() {
         // Add event handler on the subdomain input field
         let typingTimer;                // Timer identifier
         let doneTypingInterval = 500;   // Time in ms (500 ms = 0.5 seconds)
+
+        $("#id_subdomain").on('input', clearSubdomainValidation);
 
         // On keyup, start the countdown
         $("#id_subdomain").on('keyup', function () {
@@ -310,25 +428,39 @@ document.addEventListener("DOMContentLoaded", function() {
 
     document.addEventListener("DOMContentLoaded", function() {
         // Get the select element
-        var accessSelect = document.getElementById('id_access');
+        const accessInputs = document.querySelectorAll('input[name="access"], select[name="access"]');
 
         toggleVisibilityPublicPermission()
         toggleAccessHelpText()
+        toggleVisibilityRequirements()
+        initVisibilityDeselection()
+        updateSidebarPosition()
 
         // Check if the select element exists
-        if (accessSelect) {
+        accessInputs.forEach(function(accessInput) {
             // Add event listener for changes if element exists
-            accessSelect.addEventListener('change', function() {
+            accessInput.addEventListener('change', function() {
                 toggleVisibilityPublicPermission();
                 toggleAccessHelpText();
+                toggleVisibilityRequirements();
             });
-        }
+        });
 
         const flavorSelect = document.getElementById('id_flavor');
         if (flavorSelect) {
             flavorSelect.addEventListener('change', updateDeletionNote);
         }
         updateDeletionNote();
+
+        const sidebar = document.querySelector('.app-form-sidebar');
+        const mainForm = document.querySelector('.app-form-main');
+        if (sidebar && mainForm && 'ResizeObserver' in window) {
+            const sidebarObserver = new ResizeObserver(updateSidebarPosition);
+            sidebarObserver.observe(sidebar);
+            sidebarObserver.observe(mainForm);
+        }
+        window.addEventListener('scroll', updateSidebarPosition, { passive: true });
+        window.addEventListener('resize', updateSidebarPosition);
 
         runScript();
     });
@@ -337,7 +469,10 @@ document.addEventListener("DOMContentLoaded", function() {
         updateUrlWithSubdomain();
         toggleVisibilityPublicPermission();
         toggleAccessHelpText();
+        toggleVisibilityRequirements();
+        initVisibilityDeselection(content);
         updateDeletionNote();
+        updateSidebarPosition();
     })
 
     // Invenio Tags with Bootstrap Badges (only if field exists)

@@ -28,27 +28,27 @@
         "environments": {
           "Jupyter Lab Minimal (Default)": {
             "app": "jupyter-lab",
-            "image": "serve-jupyterlab-minimal:260825-1814",
+            "image": "serve-jupyterlab-minimal:261209-1026",
             "repository": "ghcr.io/scilifelabdatacentre"
           },
           "Jupyter Lab Data Science": {
             "app": "jupyter-lab",
-            "image": "serve-jupyterlab-datascience:250213-1352",
+            "image": "serve-jupyterlab-datascience:261209-1028",
             "repository": "ghcr.io/scilifelabdatacentre"
           },
           "Jupyter Lab PyTorch": {
             "app": "jupyter-lab",
-            "image": "serve-jupyterlab-pytorch:260825-1816",
+            "image": "serve-jupyterlab-pytorch:261209-1033",
             "repository": "ghcr.io/scilifelabdatacentre"
           },
           "Jupyter Lab Tensorflow": {
             "app": "jupyter-lab",
-            "image": "serve-jupyterlab-tensorflow:260825-1818",
+            "image": "serve-jupyterlab-tensorflow:261209-1034",
             "repository": "ghcr.io/scilifelabdatacentre"
           },
           "Default RStudio": {
             "app": "rstudio",
-            "image": "serve-rstudio:260825-1821",
+            "image": "serve-rstudio:261209-1026",
             "repository": "ghcr.io/scilifelabdatacentre"
           }
         },

@@ -79,6 +79,7 @@ class SignUpView(CreateView):
         context = super().get_context_data(**kwargs)
         if "profile_form" not in context:
             context["profile_form"] = ProfileForm(self.request.POST or None)
+        context["email_allow_regex"] = EMAIL_ALLOW_REGEX.pattern
 
         # Pass departments list for the datalist
         with open(settings.STATICFILES_DIRS[0] + "/common/departments.json") as f:
@@ -154,16 +155,27 @@ class VerifyView(TemplateView):
                 if user.userprofile.is_approved:
                     user.is_active = True
                     user.save()
-                    messages.success(request, "Email verified successfully!")
+                    messages.success(
+                        request, "Email verified successfully! You can now log in and use ScilLifeLab Serve."
+                    )
                 else:
                     # If user is not approved, we send an email to the admin to approve the account.
                     send_email_task(
-                        "User has verified their email address",
-                        f"Please go to the admin page to activate account for {user.email}",
+                        "User has verified their email address.",
+                        (
+                            f"The reason for creating an account: {user.userprofile.why_account_needed} \n"
+                            f"Please go to the admin page to activate account for {user.email}"
+                        ),
                         [settings.ADMIN_EMAIL],
                     )
                     messages.success(
-                        request, "Your email address has been verified. Please wait for admin to approve your account."
+                        request,
+                        (
+                            "Email verified successfully. "
+                            "Your registration information needs to be reviewed and approved "
+                            "before you can log in and use SciLifeLab Serve. "
+                            "You will receive a confirmation email when your account is approved."
+                        ),
                     )
 
                 email_verification_table.delete()
@@ -413,6 +425,37 @@ class PopulateTestSuperUserView(View):
 
         except Exception as e:
             logger.error(f"Test superuser creation failed: {e}")
+            return JsonResponse({"error": str(e)}, status=500)
+
+
+class PopulateTestPrivilegedUserView(View):
+    @method_decorator(csrf_protect)
+    def post(self, request):
+        """Secure endpoint for test privileged user creation with validation and error handling"""
+        # production guard
+        if not settings.DEBUG:
+            logger.warning("Production access attempt to test endpoint")
+            return HttpResponseForbidden("Test functionality disabled in production")
+
+        try:
+            body = json.loads(request.body)
+            required_keys = {"user_data"}
+            if not required_keys.issubset(body):
+                missing = required_keys - body.keys()
+                raise ValueError(f"Missing required data: {missing}")
+
+            manager = TestDataManager(user_data=body["user_data"])
+
+            _ = manager.create_privileged_user()
+
+            return JsonResponse({"success": True, "privileged_user": body["user_data"]["username"]})
+
+        except json.JSONDecodeError:
+            logger.error("Invalid JSON payload")
+            return JsonResponse({"error": "Invalid JSON format"}, status=400)
+
+        except Exception as e:
+            logger.error(f"Test privileged user creation failed: {e}")
             return JsonResponse({"error": str(e)}, status=500)
 
 
@@ -749,9 +792,11 @@ class OrcidSearchView(View):
                                         affiliation = {
                                             "name": org_name,
                                             "identifier": identifier_id,
-                                            "scheme": identifier_type.upper()
-                                            if identifier_type.lower() == "ror"
-                                            else identifier_type,
+                                            "scheme": (
+                                                identifier_type.upper()
+                                                if identifier_type.lower() == "ror"
+                                                else identifier_type
+                                            ),
                                         }
                                     else:
                                         affiliation = org_name
