@@ -72,11 +72,8 @@
     }
 
     function render(stats, labelText) {
-        card.querySelector('[data-stat="visits"]').textContent = stats.visits;
         card.querySelector('[data-stat="unique_visitors"]').textContent =
             stats.unique_visitors === null ? "–" : stats.unique_visitors;
-        card.querySelector('[data-stat="bounce_rate"]').textContent =
-            stats.bounce_rate === null ? "–" : stats.bounce_rate + "%";
         renderList("top_countries", stats.top_countries);
         renderList("top_paths", stats.top_paths);
         label.textContent = labelText;

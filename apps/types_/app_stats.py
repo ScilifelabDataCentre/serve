@@ -17,9 +17,7 @@ class TopItem(BaseModel):
 class AppStatsSummary(BaseModel):
     """The visit statistics of an app over one day or a period."""
 
-    visits: NonNegativeInt
     unique_visitors: NonNegativeInt | None
-    bounce_rate: NonNegativeInt | None
     top_countries: list[TopItem]
     top_paths: list[TopItem] | None = None
 
@@ -28,7 +26,6 @@ class DailyAppStats(AppStatsSummary):
     """The visit statistics of an app on one day."""
 
     date: date
-    percent_of_max: NonNegativeInt
 
 
 class AppStats(BaseModel):
@@ -39,6 +36,11 @@ class AppStats(BaseModel):
     end_date: date
     period: AppStatsSummary
     daily: list[DailyAppStats]
+
+    @property
+    def max_daily_unique_visitors(self) -> int:
+        """The unique visitors of the busiest day, to which the card scales the height of each day's bar."""
+        return max((day.unique_visitors or 0 for day in self.daily), default=0)
 
     def client_data(self) -> dict[str, Any]:
         """The statistics of the period and of each day, as JSON-compatible data for the card's script."""

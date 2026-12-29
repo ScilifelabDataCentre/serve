@@ -1645,18 +1645,18 @@ def _summarize_app_daily_stats(rows: list[AppDailyStats], include_paths: bool) -
     Sum AppDailyStats rows of one app, for one day or a period.
     """
     unique_rows = [row for row in rows if row.unique_visitors is not None]
-    bounce_rows = [row for row in rows if row.bounce_rate is not None and row.visits]
-    bounce_visits = sum(row.visits for row in bounce_rows)
     countries = sum((Counter(row.countries) for row in rows), Counter())
     # Page views, not visits: their share is of all page views
     paths = sum((Counter(row.paths) for row in rows), Counter()) if include_paths else None
 
+    if unique_rows:
+        unique_visitors = sum(row.unique_visitors for row in unique_rows)
+    else:
+        # No rows means no visits; rows without unique visitors mean Matomo did not report them
+        unique_visitors = None if rows else 0
+
     return AppStatsSummary(
-        visits=sum(row.visits for row in rows),
-        unique_visitors=sum(row.unique_visitors for row in unique_rows) if unique_rows else None,
-        bounce_rate=(
-            round(sum(row.bounce_rate * row.visits for row in bounce_rows) / bounce_visits) if bounce_visits else None
-        ),
+        unique_visitors=unique_visitors,
         top_countries=_top_items(countries, sum(countries.values())),
         top_paths=_top_items(paths, sum(paths.values())) if paths is not None else None,
     )
@@ -1680,19 +1680,14 @@ def get_app_stats_summary(subdomain: str | None, include_paths: bool = False) ->
     if not rows_by_day:
         return None
 
-    max_visits = max(row.visits for row in rows_by_day.values())
-    daily = []
-    for day in days:
+    daily = [
         # A day without a row had no visits
-        row = rows_by_day.get(day)
-        summary = _summarize_app_daily_stats([row] if row else [], include_paths)
-        daily.append(
-            DailyAppStats(
-                **summary.model_dump(),
-                date=day,
-                percent_of_max=round(100 * summary.visits / max_visits) if max_visits else 0,
-            )
+        DailyAppStats(
+            **_summarize_app_daily_stats([rows_by_day[day]] if day in rows_by_day else [], include_paths).model_dump(),
+            date=day,
         )
+        for day in days
+    ]
 
     return AppStats(
         period_days=APP_STATS_PERIOD_DAYS,
