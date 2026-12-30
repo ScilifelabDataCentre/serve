@@ -1624,3 +1624,18 @@ cubic-bezier(.4, 0, .2, 1);
         overflow: visible;
     }
 }
+
+/* App analytics card on the app details page (templates/common/app_stats_card.html) */
+#app-stats-card .app-stats-bar,
+#app-stats-card .progress-bar {
+    background-color: var(--serve-teal);
+}
+
+#app-stats-card .app-stats-day:hover .app-stats-bar {
+    background-color: var(--serve-teal-025);
+}
+
+#app-stats-card .app-stats-day:focus-visible {
+    outline: 2px solid var(--serve-teal);
+    outline-offset: 1px;
+}

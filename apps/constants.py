@@ -25,6 +25,12 @@ APP_METADATA_EXCLUDED_FIELDS = (
     "k8s_values_override",
 )
 
+# App analytics card on the app details page: the number of days it covers, ending yesterday,
+# and how many countries and page paths its top lists show
+APP_STATS_PERIOD_DAYS = 30
+APP_STATS_TOP_COUNT = 5
+APP_STATS_STORED_PATHS_COUNT = 100
+
 
 HELP_MESSAGE_MAP = {
     "name": "The app title is visible in the app catalogue if the app is public",

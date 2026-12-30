@@ -32,6 +32,7 @@ from apps.environment_variables import (
     ENVIRONMENT_NAME,
     public_environment_configuration,
 )
+from apps.types_.app_stats import AppStats
 from apps.types_.subdomain import SubdomainCandidateName, SubdomainChangeError
 from common.auth_cache import (
     build_cache_key,
@@ -55,6 +56,7 @@ from .helpers import (
     can_access_draft_instance,
     create_instance_from_form,
     generate_schema_org_compliant_app_metadata,
+    get_app_stats_summary,
     get_minio_usage,
 )
 from .models import BaseAppInstance
@@ -732,6 +734,22 @@ class SecretsView(View):
         return render(request, self.template, context)
 
 
+def get_app_stats(request, app: BaseAppInstance | None) -> AppStats | None:
+    """
+    Visit statistics of an app for its analytics card, fetched daily from Matomo into AppDailyStats.
+    Only the app owner sees the top page paths. If the statistics cannot be read, the card is hidden
+    so that the page still loads.
+    """
+    try:
+        if app is None or app.subdomain is None:
+            return None
+        is_owner = request.user.is_authenticated and app.owner_id == request.user.id
+        return get_app_stats_summary(app.subdomain.subdomain, include_paths=is_owner)
+    except Exception:
+        logger.exception(f"Could not read the app stats of app {app.pk if app else None}")
+        return None
+
+
 def record_lookup(request, record_id):
     if record_id.isdigit():
         app_baseinstance = get_object_or_404(BaseAppInstance, pk=record_id)
@@ -943,19 +961,26 @@ def app_details(request, invenio_record_id):
     app_otherdata["parent_doi"] = (
         app_parent.pids.doi.identifier if app_parent and app_parent.pids and app_parent.pids.doi else None
     )
-
+    app_pk = app_otherdata["app_pk"]
     # Get app status group (not status directly)
     app_status_group = None
-    app_pk = app_otherdata["app_pk"]
     if app_pk and app_pk.isdigit():
         base_app = BaseAppInstance.objects.select_related("app").filter(pk=8).first()
         if base_app is not None:
             app_status_group = base_app.get_status_group()
 
+    stats_app = (
+        BaseAppInstance.objects.select_related("subdomain").filter(pk=app_pk).first()
+        if app_pk and app_pk.isdigit()
+        else None
+    )
+    app_stats = get_app_stats(request, stats_app)
+
     context = {
         "app_metadata": app_metadata,
         "related_work": related_work,
         "app_otherdata": app_otherdata,
+        "app_stats": app_stats,
         "app_status_group": app_status_group,
     }
 
@@ -999,7 +1024,11 @@ def app_metadata(request, app_id):
         )
         return response
 
-    return render(request, "common/app_metadata.html", {"app": app, "schema_dict": schema_dict})
+    return render(
+        request,
+        "common/app_metadata.html",
+        {"app": app, "schema_dict": schema_dict, "app_stats": get_app_stats(request, app)},
+    )
 
 
 def app_tombstone(request, tombstone_data):

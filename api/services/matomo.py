@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 import requests
 from django.conf import settings
 
+from apps.constants import APP_STATS_STORED_PATHS_COUNT
+
 
 def _call_api(method: str, segment: str, day: date, **params):
     """Call a Matomo API method for one day and return its report."""
@@ -47,7 +49,7 @@ def fetch_daily_app_stats(subdomain: str, day: date) -> dict[str, Any] | None:
     Returns:
         {"visits", "unique_visitors", "bounce_rate", "countries", "paths"}
         where bounce_rate is a percentage, countries maps every country to its visits
-        and paths maps every page path of the app to its page views.
+        and paths maps the APP_STATS_STORED_PATHS_COUNT most viewed page paths of the app to their page views.
     """
     host = f"{subdomain}.{settings.DOMAIN}"
     segment = f"pageUrl=^https://{host}"
@@ -71,5 +73,6 @@ def fetch_daily_app_stats(subdomain: str, day: date) -> dict[str, Any] | None:
         "unique_visitors": _to_int(summary.get("nb_uniq_visitors")),
         "bounce_rate": _to_int(summary.get("bounce_rate")),
         "countries": {row["label"]: int(row["nb_visits"]) for row in countries},
-        "paths": dict(paths.most_common()),
+        # Limit the paths counted to this constant of 100
+        "paths": dict(paths.most_common(APP_STATS_STORED_PATHS_COUNT)),
     }

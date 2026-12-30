@@ -1,0 +1,11 @@
+{# One row of a top list in the app stats card. Keep in step with buildRow in static/js/app-stats-card.js #}
+<dt class="col-5 col-sm-4 fw-normal text-truncate{% if monospace %} font-monospace{% endif %}" title="{{ item.name }}">{{ item.name }}</dt>
+<dd class="col-7 col-sm-8 d-flex align-items-center gap-2 mb-1">
+  <div class="progress flex-grow-1" style="height: 6px;"
+       role="progressbar"
+       aria-label="{{ item.name }}"
+       aria-valuenow="{{ item.percent }}" aria-valuemin="0" aria-valuemax="100">
+    <div class="progress-bar" style="width: {{ item.percent }}%"></div>
+  </div>
+  <span class="text-muted" style="min-width: 2.5rem;">{{ item.count }}</span>
+</dd>
