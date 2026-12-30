@@ -142,7 +142,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('a[href*="settings/?tab=storage"]')
                 .should('be.visible')
                 .should('contain', 'Manage storage');
-            cy.get('#id_mount_path').selectAppDropdown(mount_path+ " (project-vol (" + project_name + "))")
+            cy.get('#id_mount_path').selectAppDropdown(mount_path)
 
             cy.get('#id_port').clear().type(image_port)
             cy.get('#id_image').clear().type(image_name)
@@ -251,7 +251,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('#id_source_code_url').type(app_source_code_public)
             cy.get('#id_port').clear().type(image_port)
             cy.get('#id_image').clear().type(image_name)
-            cy.get('#id_mount_path').selectAppDropdown(mount_path+ " (project-vol (" + project_name + "))")
+            cy.get('#id_mount_path').selectAppDropdown(mount_path)
             cy.getAppAdvancedField('#id_default_url_subpath').clear().type(default_url_subpath) // provide default_url_subpath
             cy.submitAppForm()
             cy.completeAppSubmissionFlow()
@@ -318,14 +318,13 @@ if (Cypress.env('create_resources') === true) {
             // Note: DOI-protected public apps cannot change their access level
             // Verify that the access field is disabled due to DOI protection
             cy.get('#id_access input[type="radio"]').should('be.disabled')
-            // /home/data (project-vol (e2e-user-manage-apps-test-proj))
-            cy.get('#id_mount_path').find(':selected').should('contain', mount_path + " (project-vol (" + project_name + "))")
+            cy.get('#id_mount_path').find(':selected').should('contain', mount_path)
             cy.get('#id_port').should('have.value', image_port)
             cy.get('#id_port').clear().type(image_port_2)
             cy.get('#id_image').should('have.value', image_name)
             cy.get('#id_image').clear().type(image_name_2)
-            cy.get('#id_mount_path').find(':selected').should('contain', mount_path + " (project-vol (" + project_name + "))")
-            cy.get('#id_mount_path').selectAppDropdown(mount_path_2 + " (project-vol (" + project_name + "))")
+            cy.get('#id_mount_path').find(':selected').should('contain', mount_path)
+            cy.get('#id_mount_path').selectAppDropdown(mount_path_2)
             cy.getAppAdvancedField('#id_default_url_subpath').should('have.value', default_url_subpath) // default_url_subpath should be same as before
             cy.getAppAdvancedField('#id_default_url_subpath').clear().type(changed_default_url_subpath) // provide changed_default_url_subpath
             cy.submitAppForm()
@@ -362,7 +361,7 @@ if (Cypress.env('create_resources') === true) {
             cy.get('#id_access input[type="radio"]:checked').should('have.value', 'public')
             cy.get('#id_port').should('have.value', image_port_2)
             cy.get('#id_image').should('have.value', image_name_2)
-            cy.get('#id_mount_path').find(':selected').should('contain', mount_path_2 + " (project-vol (" + project_name + "))")
+            cy.get('#id_mount_path').find(':selected').should('contain', mount_path_2)
             cy.getAppAdvancedField('#id_default_url_subpath').should('have.value', changed_default_url_subpath) // changed_url_subpath should be same as before
 
             // Make sure that giving invalid input in default_url_subpath field results in an error

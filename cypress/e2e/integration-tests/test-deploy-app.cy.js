@@ -195,8 +195,8 @@ describe("Test deploying app", () => {
         const image_name_2 = "ghcr.io/scilifelabdatacentre/example-streamlit:230921-1443"
         const image_port = "8501"
         const image_port_2 = "8502"
-        const mount_path = "/home/data (project-vol (e2e-deploy-app-test))"
-        const mount_path_2 = "/srv/shiny-server/data (project-vol (e2e-deploy-app-test))"
+        const mount_path = "/home/data"
+        const mount_path_2 = "/srv/shiny-server/data"
         const link_privacy_type_note = "some-text-on-link-only-app"
         const createResources = Cypress.env('create_resources')
         const app_type = "Custom App"
@@ -230,7 +230,7 @@ describe("Test deploying app", () => {
 
 
             // Set mount path (replaces old volume and path fields) - it's a select dropdown
-            cy.get('#id_mount_path').selectAppDropdown('/home/data (project-vol (e2e-deploy-app-test))')
+            cy.get('#id_mount_path').selectAppDropdown('/home/data')
 
             cy.get('#id_port').clear().type(image_port)
             cy.get('#id_image').clear().type(image_name)
@@ -1115,7 +1115,7 @@ describe("Test deploying app", () => {
             cy.get('#id_description').clear().type(app_description)
             cy.get('#id_port').clear().type("8501")
             cy.get('#id_image').clear().type(image_name)
-            cy.get('#id_mount_path').selectAppDropdown("/home/data (project-vol (e2e-deploy-app-test))")
+            cy.get('#id_mount_path').selectAppDropdown("/home/data")
             cy.selectAppVisibility('project')
             // fill out subdomain field
             cy.get('#id_subdomain').clear().type(subdomain)
